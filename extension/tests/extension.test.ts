@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import snapshot from '../../data/snapshot.json'
 import type { Snapshot } from '../src/data.ts'
-import { delayed } from '../src/delay.ts'
+import { delayed, fading } from '../src/delay.ts'
 import { stateAt } from '../src/dev/timeline.ts'
 import { fillIn, parseTexts } from '../scripts/game-text.ts'
 import { itemBox, videoBox } from '../src/hud.ts'
@@ -65,6 +65,18 @@ test('messages wait for the video and stay in order', async () => {
   expect(shown).toEqual([])
   await Bun.sleep(120)
   expect(shown).toEqual([1, 2])
+})
+
+test('the zones go when the stream app stops sending, not while it repeats itself', async () => {
+  const shown: (number | null)[] = []
+  const fade = fading<number>((n) => shown.push(n), 100)
+  for (const n of [1, 1, 1]) {
+    fade.show(n)
+    await Bun.sleep(60)
+  }
+  expect(shown).toEqual([1, 1, 1])
+  await Bun.sleep(100)
+  expect(shown).toEqual([1, 1, 1, null])
 })
 
 test('a replay shows the last state before the video position, also after seeking back', () => {

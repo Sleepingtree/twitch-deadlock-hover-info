@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { demoState } from './dev/demo.ts'
-import { delayed } from './delay.ts'
+import { delayed, fading } from './delay.ts'
 import { Overlay } from './Overlay.tsx'
 import { parseState, type State } from './state.ts'
 import { twitchExt, type Listener } from './twitch.ts'
@@ -18,7 +18,8 @@ function App() {
     ext.onContext((context) => {
       latency = context.hlsLatencyBroadcaster ?? latency
     })
-    const queue = delayed(() => latency, setState)
+    const shown = fading(setState)
+    const queue = delayed(() => latency, shown.show)
     const listener: Listener = (_target, _type, message) => {
       const next = parseState(message)
       if (next) queue.push(next)
@@ -27,6 +28,7 @@ function App() {
     return () => {
       ext.unlisten('broadcast', listener)
       queue.stop()
+      shown.stop()
     }
   }, [])
   return <Overlay state={state} />

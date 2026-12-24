@@ -1,7 +1,8 @@
 //! Pictures of the game's window from Windows itself (Windows Graphics Capture). Anti-cheat rules:
 //! the window is found by its title and the game's process is never opened, so don't use
 //! windows-capture's `process_name`.
-use crate::Frame;
+use crate::{Detector, Frame, State, Tracker};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use windows_capture::capture::{Context, GraphicsCaptureApiHandler};
 use windows_capture::graphics_capture_api::InternalCaptureControl;
@@ -77,4 +78,35 @@ pub fn watch(title: &str, every: Duration, on_frame: OnFrame) -> Result<(), Stri
         (every, on_frame),
     );
     Handler::start(settings).map_err(|e| e.to_string())
+}
+
+/// What `follow` reports, with the overlay's state if it changed.
+pub enum Seen<'a> {
+    Picture(&'a Frame, Option<State>),
+    /// No window with that title (why), or it closed. Asked again every 2 seconds.
+    NoWindow(&'a str, Option<State>),
+}
+
+/// Reads the window with this title once a second for as long as the program runs, also when the
+/// window opens later or again.
+pub fn follow(detector: Detector, title: &str, report: impl FnMut(Seen) + Send + 'static) -> ! {
+    let shared = Arc::new(Mutex::new((detector, Tracker::default(), report)));
+    loop {
+        let inside = shared.clone();
+        let watched = watch(
+            title,
+            Duration::from_secs(1),
+            Box::new(move |frame| {
+                let (detector, tracker, report) = &mut *inside.lock().unwrap_or_else(PoisonError::into_inner);
+                let state = tracker.update(detector.read(&frame).as_ref());
+                report(Seen::Picture(&frame, state));
+            }),
+        );
+        {
+            let (_, tracker, report) = &mut *shared.lock().unwrap_or_else(PoisonError::into_inner);
+            let why = watched.err().unwrap_or_else(|| "it closed".into());
+            report(Seen::NoWindow(&why, tracker.update(None)));
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    }
 }

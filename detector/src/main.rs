@@ -109,43 +109,32 @@ fn next_ppm(from: &mut impl BufRead) -> Result<Option<Frame>, String> {
 
 #[cfg(windows)]
 fn live(detector: Detector, options: Options) -> Result<(), String> {
-    use std::sync::{Arc, Mutex};
-    use std::time::Duration;
-    let shared = Arc::new(Mutex::new((detector, Tracker::default())));
-    let mut waiting = false;
-    loop {
-        let (inside, picture) = (shared.clone(), options.picture.clone());
-        let watched = deadlock_detector::capture::watch(
-            &options.title,
-            Duration::from_secs(1),
-            Box::new(move |frame| {
-                let (detector, tracker) = &mut *inside.lock().unwrap();
-                report(tracker.update(detector.read(&frame).as_ref()));
+    use deadlock_detector::capture::{Seen, follow};
+    let Options { title, picture, .. } = options;
+    let (mut waiting, wanted) = (false, title.clone());
+    follow(detector, &title, move |seen| {
+        let state = match seen {
+            Seen::Picture(frame, state) => {
+                waiting = false;
                 if let Some(path) = &picture
-                    && let Err(e) = save(&frame, path)
+                    && let Err(e) = save(frame, path)
                 {
                     eprintln!("{}: {e}", path.display());
                 }
-            }),
-        );
-        match watched {
-            Ok(()) => waiting = false,
-            Err(e) if !waiting => {
-                eprintln!("Waiting for a window called {:?} ({e})", options.title);
-                waiting = true;
+                state
             }
-            Err(_) => {}
+            Seen::NoWindow(why, state) => {
+                if !waiting {
+                    eprintln!("Waiting for a window called {wanted:?} ({why})");
+                    waiting = true;
+                }
+                state
+            }
+        };
+        if let Some(state) = state {
+            println!("{}", serde_json::json!({ "state": state }));
         }
-        report(shared.lock().unwrap().1.update(None));
-        std::thread::sleep(Duration::from_secs(2));
-    }
-}
-
-#[cfg(windows)]
-fn report(state: Option<deadlock_detector::State>) {
-    if let Some(state) = state {
-        println!("{}", serde_json::json!({ "state": state }));
-    }
+    })
 }
 
 /// Half size, and moved into place whole, as the preview page reads it at any time.
