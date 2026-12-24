@@ -7,12 +7,14 @@
 //!   live [--title Deadlock] [--picture out.jpg]
 //!     The same from the running game, as JSON lines {"state"}. --picture keeps the last picture there.
 //! check and track need ffmpeg.
-use deadlock_detector::{Detector, Frame, SLOTS, Slot, Square, Tracker};
+use deadlock_detector::{Detector, EVENT_SLOTS, Frame, SLOTS, Slot, Square, Tracker};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const TILE: usize = 48;
+/// Of the sheet: the grid's slots, then the event's.
+const COLUMNS: usize = SLOTS + EVENT_SLOTS;
 
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
@@ -178,10 +180,11 @@ fn check(detector: &Detector, options: &Options, data: &Path) -> Result<(), Stri
                     s.discs,
                     if s.alternate { " other form" } else { "" },
                 );
-                for (i, g) in r.guesses.iter().enumerate().filter(|(_, g)| g.slot != Slot::Empty) {
+                let slots = r.guesses.iter().chain(&r.event).enumerate();
+                for (i, g) in slots.filter(|(_, g)| g.slot != Slot::Empty) {
                     println!(
-                        "          {:>2} {:<8} {:<24} {:.2} lead {:.2} contrast {:.3}",
-                        i + 1,
+                        "          {:>3} {:<8} {:<24} {:.2} lead {:.2} contrast {:.3}",
+                        if i < SLOTS { (i + 1).to_string() } else { format!("E{}", i + 1 - SLOTS) },
                         if g.slot == Slot::Unknown { "unknown" } else { "" },
                         detector.name(g.best),
                         g.similarity,
@@ -197,7 +200,7 @@ fn check(detector: &Detector, options: &Options, data: &Path) -> Result<(), Stri
         at += every;
     }
     if let Some(path) = sheet {
-        let (w, h) = (TILE * SLOTS, rows.len() * TILE * 2);
+        let (w, h) = (TILE * COLUMNS, rows.len() * TILE * 2);
         image::save_buffer(path, &rows.concat(), w as u32, h as u32, image::ColorType::Rgb8)
             .map_err(|e| e.to_string())?;
     }
@@ -222,15 +225,19 @@ fn grab(input: &str, at: f64) -> Result<Option<Frame>, String> {
 }
 
 fn sheet_row(frame: &Frame, reading: &deadlock_detector::Reading, data: &Path) -> Result<Vec<u8>, String> {
-    let mut row = vec![0u8; TILE * SLOTS * TILE * 2 * 3];
+    let mut row = vec![0u8; TILE * COLUMNS * TILE * 2 * 3];
     let mut put = |slot: usize, below: usize, tile: Vec<[f32; 3]>| {
         for (i, colour) in tile.iter().enumerate() {
-            let at = ((below * TILE + i / TILE) * TILE * SLOTS + slot * TILE + i % TILE) * 3;
+            let at = ((below * TILE + i / TILE) * TILE * COLUMNS + slot * TILE + i % TILE) * 3;
             row[at..at + 3].copy_from_slice(&colour.map(|v| (v * 255.0) as u8));
         }
     };
-    for (i, guess) in reading.guesses.iter().enumerate() {
-        put(i, 0, frame.sample(reading.layout.slot(i, frame.height), TILE));
+    for (i, guess) in reading.guesses.iter().chain(&reading.event).enumerate() {
+        let square = match i.checked_sub(SLOTS) {
+            None => reading.layout.slot(i, frame.height),
+            Some(tier) => reading.layout.event_slot(tier, frame.height),
+        };
+        put(i, 0, frame.sample(square, TILE));
         match guess.slot {
             Slot::Empty => {}
             Slot::Unknown => put(i, 1, vec![[0.35, 0.0, 0.0]; TILE * TILE]),

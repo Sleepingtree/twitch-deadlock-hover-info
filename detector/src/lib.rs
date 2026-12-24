@@ -10,7 +10,7 @@ mod skills;
 mod tracker;
 
 pub use frame::{Frame, Square};
-pub use layout::{Layout, SLOTS};
+pub use layout::{EVENT_SLOTS, Layout, SLOTS};
 pub use skills::{Bar, Skills};
 pub use tracker::{State, Tracker};
 use matcher::Print;
@@ -25,6 +25,10 @@ const EMPTY: f32 = 0.035;
 const SURE: f32 = 0.85;
 /// ...and beats the second-best item by this.
 const LEAD: f32 = 0.08;
+/// In an event slot, which only has its own tier's items to choose from, less similarity also counts if
+/// the lead is large: dark icons on cooldown reach only 0.75. Scenery with such a lead stayed below 0.7.
+const EVENT_SURE: f32 = 0.74;
+const EVENT_LEAD: f32 = 0.3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Slot {
@@ -48,6 +52,8 @@ pub struct Guess {
 pub struct Reading {
     pub layout: Layout,
     pub guesses: [Guess; SLOTS],
+    /// The seasonal event's slots, by tier.
+    pub event: [Guess; EVENT_SLOTS],
     /// The best guess, also when it's not good enough to count: see `Skills::sure`.
     pub skills: Skills,
 }
@@ -81,6 +87,9 @@ struct Skill {
 pub struct Item {
     pub id: u32,
     pub name: String,
+    tier: usize,
+    /// From this seasonal event: only in the event's slots, one per tier.
+    event: Option<String>,
 }
 
 pub struct Detector {
@@ -152,14 +161,23 @@ impl Detector {
         Reading {
             layout,
             skills: skills::read(frame, layout, &self.skills),
-            guesses: std::array::from_fn(|i| self.guess(frame, layout.slot(i, frame.height))),
+            guesses: std::array::from_fn(|i| {
+                self.guess(frame, layout.slot(i, frame.height), |item| item.event.is_none())
+            }),
+            event: std::array::from_fn(|i| {
+                let guess = self.guess(frame, layout.event_slot(i, frame.height), |item| {
+                    item.event.is_some() && item.tier == i + 1
+                });
+                let clear = guess.similarity >= EVENT_SURE && guess.lead >= EVENT_LEAD;
+                if clear && guess.slot == Slot::Unknown { Guess { slot: Slot::Item(guess.best), ..guess } } else { guess }
+            }),
         }
     }
 
-    fn guess(&self, frame: &Frame, square: Square) -> Guess {
+    fn guess(&self, frame: &Frame, square: Square, fits: impl Fn(&Item) -> bool) -> Guess {
         let seen = Print::new(frame, square);
         let (mut best, mut first, mut second) = (0, f32::MIN, f32::MIN);
-        for (item, print) in self.items.iter().zip(&self.prints) {
+        for (item, print) in self.items.iter().zip(&self.prints).filter(|(item, _)| fits(item)) {
             let similarity = seen.similarity(print);
             if similarity > first {
                 (best, second, first) = (item.id, first, similarity);

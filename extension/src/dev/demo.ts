@@ -15,6 +15,14 @@ const BUILDS = {
   ],
 }
 
+/** By tier. */
+const EVENT = {
+  match: ['Wind-Up Toy', 'Advent Calendar', 'Snow Angel', 'Shake The Globe'],
+  shop: ['Stocking Stuffer', 'Snow Shovel', 'Jolly Old Elf', 'Krampusnacht'],
+}
+
+const idOf = (name: string | null) => snapshot.items.find((i) => i.name === name)?.id ?? null
+
 export function demoState(layout: LayoutName): State {
   const hero = layout === 'shop' ? 'Billy' : 'Bebop'
   return {
@@ -23,6 +31,7 @@ export function demoState(layout: LayoutName): State {
     hero: snapshot.heroes.find((h) => h.name === hero)?.id ?? null,
     bar: layout === 'shop' ? 'shopFestive' : 'matchFestive',
     alternate: false,
-    items: BUILDS[layout].map((name) => snapshot.items.find((i) => i.name === name)?.id ?? null),
+    items: BUILDS[layout].map(idOf),
+    event: EVENT[layout].map(idOf),
   }
 }

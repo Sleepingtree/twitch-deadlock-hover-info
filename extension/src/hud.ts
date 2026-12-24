@@ -27,6 +27,16 @@ export function itemBox(layout: LayoutName, slot: number): Box {
   }
 }
 
+/** A seasonal event's slots, one per tier: small ones right of the grid (I, III above II, IV). */
+export function eventBox(layout: LayoutName, tier: number): Box {
+  return {
+    x: tier < 3 ? 542 : 598,
+    y: GRID_TOP[layout] + (tier % 2 ? 24 : 80),
+    width: 50,
+    height: 50,
+  }
+}
+
 export function skillBox(bar: BarName, index: number): Box {
   const { radius, centers } = BARS[bar]
   const [x, y] = centers[index]!

@@ -1,5 +1,5 @@
 //! Needs the icons: `bun run fetch:data` in extension/.
-use deadlock_detector::{Bar, Detector, Frame, Guess, Layout, Reading, SLOTS, Skills, Slot, State, Tracker};
+use deadlock_detector::{Bar, Detector, EVENT_SLOTS, Frame, Guess, Layout, Reading, SLOTS, Skills, Slot, State, Tracker};
 use std::path::Path;
 
 fn root(path: &str) -> std::path::PathBuf {
@@ -59,6 +59,31 @@ fn reads_items_on_cooldown_and_leaves_empty_and_locked_slots_out() {
     );
 }
 
+/// Fixtures: x 0..652, y 1200..1440. Slots by tier. The eggs' icon is also that of the hatched ones.
+#[test]
+fn reads_the_events_items_in_their_own_slots() {
+    let detector = Detector::load(&root("../data")).unwrap();
+    for (fixture, layout, items) in [
+        ("event-match", Layout::Match, ["Sugar Cookie", "Icicle Drop", "Scrooge's Ledger", "Candy Cane Hook"]),
+        ("event-shop", Layout::Shop, ["Stocking Stuffer", "Snow Shovel", "Jolly Old Elf", "Krampusnacht"]),
+        ("event-geese", Layout::Match, ["Christmas Cracker", "Six Geese A-Laying", "Santa's Sleigh", ""]),
+    ] {
+        let reading = detector.read(&frame(fixture)).unwrap();
+        assert_eq!(reading.layout, layout, "{fixture}");
+        let seen = reading.event.map(|g| if let Slot::Item(id) = g.slot { detector.name(id) } else { "" });
+        assert_eq!(seen, items, "{fixture}");
+    }
+}
+
+#[test]
+fn an_event_item_reaches_the_state_like_any_other() {
+    let mut tracker = Tracker::default();
+    let mut seen = reading(Slot::Item(7));
+    seen.event[1].slot = Slot::Item(9);
+    tracker.update(Some(&seen));
+    assert_eq!(tracker.update(Some(&seen)).unwrap().event, [None, Some(9), None, None]);
+}
+
 #[test]
 fn sees_nothing_when_the_hud_is_not_there() {
     let detector = Detector::load(&root("../data")).unwrap();
@@ -70,7 +95,7 @@ fn reading(first: Slot) -> Reading {
     let mut guesses = [guess; SLOTS];
     guesses[0].slot = first;
     let skills = Skills { bar: Bar::Match, hero: 0, alternate: false, similarity: 0.0, lead: 0.0, discs: 1.0 };
-    Reading { layout: Layout::Match, guesses, skills }
+    Reading { layout: Layout::Match, guesses, event: [guess; EVENT_SLOTS], skills }
 }
 
 #[test]
@@ -105,7 +130,9 @@ fn the_state_is_what_the_overlay_expects() {
     let sample = std::fs::read_to_string(root("../data/state.sample.json")).unwrap();
     let mut items = [None; SLOTS];
     items[0] = Some(2095565695);
-    let state = State { v: 1, layout: Some(Layout::Match), hero: Some(15), bar: Some(Bar::MatchFestive), alternate: false, items };
+    let mut event = [None; EVENT_SLOTS];
+    event[1] = Some(528063619);
+    let state = State { v: 1, layout: Some(Layout::Match), hero: Some(15), bar: Some(Bar::MatchFestive), alternate: false, items, event };
     assert_eq!(serde_json::to_string(&state).unwrap(), sample.trim());
 }
 

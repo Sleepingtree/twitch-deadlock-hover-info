@@ -1,4 +1,4 @@
-use crate::{Bar, Layout, Reading, SLOTS, Slot};
+use crate::{Bar, EVENT_SLOTS, Guess, Layout, Reading, SLOTS, Slot};
 use serde::Serialize;
 
 /// Readings in a row that must agree before a change counts.
@@ -27,6 +27,8 @@ pub struct State {
     /// The hero is in their other form (Silver as a wolf), with other skills.
     pub alternate: bool,
     pub items: [Option<u32>; SLOTS],
+    /// The seasonal event's items, by tier.
+    pub event: [Option<u32>; EVENT_SLOTS],
 }
 
 /// A value that changes only once readings agree on it.
@@ -51,6 +53,22 @@ impl<T: Copy + PartialEq> Steady<T> {
     }
 }
 
+impl Steady<Slot> {
+    fn item(self) -> Option<u32> {
+        match self.now {
+            Slot::Item(id) => Some(id),
+            Slot::Empty | Slot::Unknown => None,
+        }
+    }
+}
+
+fn see_slots<const N: usize>(slots: &mut [Steady<Slot>; N], guesses: Option<&[Guess; N]>) {
+    for (i, slot) in slots.iter_mut().enumerate() {
+        let seen = guesses.map_or(Slot::Unknown, |g| g[i].slot);
+        slot.see(seen, if seen == Slot::Unknown { FORGET } else { AGREE });
+    }
+}
+
 /// Turns readings, a second or so apart, into a state that doesn't flicker.
 pub struct Tracker {
     layout: Steady<Option<Layout>>,
@@ -62,6 +80,7 @@ pub struct Tracker {
     /// Readings in a row without a HUD.
     missing: u32,
     slots: [Steady<Slot>; SLOTS],
+    event: [Steady<Slot>; EVENT_SLOTS],
     sent: Option<State>,
 }
 
@@ -75,6 +94,7 @@ impl Default for Tracker {
             shown: Steady::new(false),
             missing: 0,
             slots: [Steady::new(Slot::Empty); SLOTS],
+            event: [Steady::new(Slot::Empty); EVENT_SLOTS],
             sent: None,
         }
     }
@@ -102,10 +122,8 @@ impl Tracker {
                 self.alternate = Steady::new(false);
             }
         }
-        for (i, slot) in self.slots.iter_mut().enumerate() {
-            let seen = reading.map_or(Slot::Unknown, |r| r.guesses[i].slot);
-            slot.see(seen, if seen == Slot::Unknown { FORGET } else { AGREE });
-        }
+        see_slots(&mut self.slots, reading.map(|r| &r.guesses));
+        see_slots(&mut self.event, reading.map(|r| &r.event));
         let state = State {
             v: 1,
             layout: self.layout.now,
@@ -115,10 +133,8 @@ impl Tracker {
                 .filter(|_| self.shown.now)
                 .map(|(bar, layout)| bar.moved_to(layout)),
             alternate: self.alternate.now,
-            items: self.slots.map(|s| match s.now {
-                Slot::Item(id) => Some(id),
-                Slot::Empty | Slot::Unknown => None,
-            }),
+            items: self.slots.map(Steady::item),
+            event: self.event.map(Steady::item),
         };
         if self.sent.as_ref() == Some(&state) {
             return None;

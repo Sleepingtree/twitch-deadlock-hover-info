@@ -75,15 +75,33 @@ function stat(props: Raw['properties'], name: string): Stat[] {
   const raw = String(p.value)
   if (raw === String(p.disable_value) || Number.parseFloat(raw) === 0) return []
   const number = /^-?[\d.]+/.exec(raw)?.[0] ?? raw
-  const sign = p.prefix?.includes('sign') && !number.startsWith('-') ? '+' : ''
+  const prefix = p.prefix ?? texts?.get(`${name}_prefix`) ?? ''
+  const sign = number.startsWith('-') ? '' : prefix.replace('{s:sign}', '+')
   return [{ label: text, value: `${sign}${number}${postfix(name, p)}` }]
 }
 
+/** The game's own descriptions of an item, for the sections below its plain stats, in order. */
+function itemTexts(raw: Raw): string[] {
+  if (!texts) return []
+  const main = `${raw.class_name}_desc`
+  const more = [...texts.keys()].filter(
+    (key) => key !== main && key.startsWith(`${raw.class_name}_`) && key.endsWith('_desc'),
+  )
+  return [main, ...more].flatMap((key) => texts.get(key) ?? [])
+}
+
 function sections(raw: Raw): Section[] {
+  const known = raw.tooltip_sections?.some((s) => s.section_attributes.some((a) => a.loc_string))
+  const own = known || raw.description?.desc ? [] : itemTexts(raw)
+  const ownText = (kind?: string) => {
+    const text = kind && kind !== 'innate' ? own.shift() : undefined
+    // Not a number of the item's: something only known in a match, such as who it's aimed at.
+    return text && fillIn(text, texts!, (name) => String(raw.properties?.[name]?.value ?? ''))
+  }
   const out = (raw.tooltip_sections ?? []).flatMap((s) =>
     s.section_attributes.map((a) => ({
       kind: s.section_type ?? 'innate',
-      text: toRuns(a.loc_string ?? ''),
+      text: toRuns(a.loc_string ?? ownText(s.section_type) ?? ''),
       stats: [
         ...new Set([
           ...(a.elevated_properties ?? []),
@@ -150,19 +168,31 @@ const byClass = new Map(raw.map((r) => [r.class_name, r]))
 const icons: { url: string; file: string }[] = []
 
 const items: Item[] = raw
-  // Seasonal event items have no name or text, only their class name.
-  .filter((r) => r.type === 'upgrade' && r.shopable && r.shop_image && r.name !== r.class_name)
-  .map((r) => {
+  .filter((r) => r.type === 'upgrade' && r.shopable && r.shop_image)
+  // What an item turns into (hatched eggs, the gift a White Elephant leaves) has the same icon, so
+  // the detector couldn't choose: the item itself says more.
+  .filter((r) => !raw.some((o) => o.shop_image === r.shop_image && r.class_name.startsWith(`${o.class_name}_`)))
+  .flatMap((r) => {
+    // The API has only the class name of new seasonal items.
+    const name = r.name === r.class_name ? texts?.get(r.class_name) : r.name
+    if (!name) {
+      console.warn(`No name for ${r.class_name}; is Deadlock installed here?`)
+      return []
+    }
+    // "christmas" → "Christmas"
+    const event = /\/seasonal\/(\w+)\//.exec(r.shop_image!)?.[1]?.replace(/^./, (c) => c.toUpperCase())
     icons.push({ url: r.shop_image!, file: `items/${r.id}.png` })
-    return {
+    const item: Item = {
       id: r.id,
-      name: r.name,
+      name,
       slot: r.item_slot_type!,
       tier: r.item_tier!,
       cost: r.cost ?? 0,
       active: !!r.is_active_item,
+      ...(event && { event }),
       sections: sections(r),
     }
+    return [item]
   })
   .sort((a, b) => a.name.localeCompare(b.name))
 

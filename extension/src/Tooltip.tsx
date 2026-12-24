@@ -30,6 +30,7 @@ export function ItemCard({ item }: { item: Item }) {
           <h2>{item.name}</h2>
           <span>
             Tier {item.tier} {item.slot} · {item.cost.toLocaleString('en-US')} souls
+            {item.event && ` · ${item.event}`}
           </span>
         </div>
       </header>

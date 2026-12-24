@@ -10,6 +10,8 @@ export type Item = {
   tier: number
   cost: number
   active: boolean
+  /** Which seasonal event it's from, such as "Christmas". Those have slots of their own. */
+  event?: string
   sections: Section[]
 }
 

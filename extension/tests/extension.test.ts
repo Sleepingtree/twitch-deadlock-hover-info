@@ -4,7 +4,7 @@ import type { Snapshot } from '../src/data.ts'
 import { delayed, fading } from '../src/delay.ts'
 import { stateAt } from '../src/dev/timeline.ts'
 import { fillIn, parseTexts } from '../scripts/game-text.ts'
-import { itemBox, videoBox } from '../src/hud.ts'
+import { eventBox, itemBox, videoBox } from '../src/hud.ts'
 import { toRuns } from '../src/richText.ts'
 import { parseState } from '../src/state.ts'
 
@@ -16,6 +16,9 @@ test('reads the state the detector writes', async () => {
   expect(snapshot.heroes.find((h) => h.id === state?.hero)?.name).toBe('Bebop')
   expect(state?.items).toHaveLength(12)
   expect(snapshot.items.find((i) => i.id === state?.items[0])?.name).toBe('Point Blank')
+  expect(state?.event.map((id) => snapshot.items.find((i) => i.id === id)?.name)).toEqual([
+    undefined, 'Icicle Drop', undefined, undefined,
+  ])
 })
 
 test('ignores messages it does not understand', () => {
@@ -23,9 +26,23 @@ test('ignores messages it does not understand', () => {
     expect(parseState(bad)).toBeNull()
 })
 
+test('reads messages from before there were event items', () => {
+  const old = '{"v":1,"layout":"match","hero":null,"bar":null,"alternate":false,"items":[7]}'
+  expect(parseState(old)).toMatchObject({ items: [7], event: [] })
+})
+
+test('every event item has a name, a tier and its text', () => {
+  const items = (snapshot as unknown as Snapshot).items.filter((i) => i.event)
+  expect(items.length).toBeGreaterThan(0)
+  const text = (item: (typeof items)[number]) => item.sections.flatMap((s) => s.text.map((r) => r.text)).join('')
+  // "?" after a full stop = a value of the match itself that was filled in as unknown.
+  const bad = items.filter((i) => i.name.includes('_') || !(i.tier >= 1 && i.tier <= 4) || !text(i) || /[{}]|\.\?/.test(text(i)))
+  expect(bad.map((i) => i.name)).toEqual([])
+})
+
 test('a full state fits in one Twitch message (5 KB)', () => {
   const items = Array.from({ length: 12 }, () => 4294967295)
-  expect(JSON.stringify({ v: 1, layout: 'match', hero: 99, bar: 'matchFestive', alternate: false, items }).length).toBeLessThan(5000)
+  expect(JSON.stringify({ v: 1, layout: 'match', hero: 99, bar: 'matchFestive', alternate: false, items, event: items.slice(0, 4) }).length).toBeLessThan(5000)
 })
 
 test('descriptions become plain runs', () => {
@@ -53,6 +70,8 @@ test('no markup is left in the snapshot', () => {
 test('the video is centred between black bars', () => {
   expect(videoBox({ width: 1280, height: 800 })).toEqual({ x: 0, y: 40, width: 1280, height: 720 })
   expect(itemBox('match', 7)).toEqual({ x: 116, y: 1343, width: 72, height: 72 })
+  expect(eventBox('match', 1)).toEqual({ x: 542, y: 1285, width: 50, height: 50 })
+  expect(eventBox('shop', 4)).toEqual({ x: 598, y: 1288, width: 50, height: 50 })
 })
 
 test('messages wait for the video and stay in order', async () => {

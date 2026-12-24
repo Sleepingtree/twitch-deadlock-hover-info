@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import snapshot from '../../data/snapshot.json'
 import type { Snapshot } from './data.ts'
-import { FRAME, itemBox, skillBox, videoBox, type Box } from './hud.ts'
+import { FRAME, eventBox, itemBox, skillBox, videoBox, type Box } from './hud.ts'
 import type { State } from './state.ts'
 import { AbilityCard, ItemCard } from './Tooltip.tsx'
 
@@ -14,13 +14,15 @@ type Thing = { key: string; name: string; icon: string; box: Box; card: ReactNod
 function thingsOn(state: State): Thing[] {
   const { layout, bar } = state
   if (!layout) return []
-  const owned = state.items.flatMap((id, slot): Thing[] => {
+  const itemIn = (key: string, id: number | null, box: Box): Thing[] => {
     const item = id === null ? undefined : itemById.get(id)
     if (!item) return []
-    const icon = `icons/items/${item.id}.png`
-    const box = itemBox(layout, slot)
-    return [{ key: `item${slot}`, name: item.name, icon, box, card: <ItemCard item={item} /> }]
-  })
+    return [{ key, name: item.name, icon: `icons/items/${item.id}.png`, box, card: <ItemCard item={item} /> }]
+  }
+  const owned = [
+    ...state.items.flatMap((id, slot) => itemIn(`item${slot}`, id, itemBox(layout, slot))),
+    ...state.event.flatMap((id, i) => itemIn(`event${i}`, id, eventBox(layout, i + 1))),
+  ]
   const hero = state.hero === null ? undefined : heroById.get(state.hero)
   const skills = (bar && hero ? hero.abilities : []).map(
     (ability, i): Thing => {
