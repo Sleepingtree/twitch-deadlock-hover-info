@@ -1,0 +1,16 @@
+[package]
+name = "deadlock-detector"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+# Matching is slow enough unoptimised to make the tests annoying.
+[profile.dev]
+opt-level = 2
+
+[target."cfg(windows)".dependencies]
+windows-capture = "2.0.1"

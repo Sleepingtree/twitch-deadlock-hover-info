@@ -1,0 +1,80 @@
+//! Pictures of the game's window from Windows itself (Windows Graphics Capture). Anti-cheat rules:
+//! the window is found by its title and the game's process is never opened, so don't use
+//! windows-capture's `process_name`.
+use crate::Frame;
+use std::time::{Duration, Instant};
+use windows_capture::capture::{Context, GraphicsCaptureApiHandler};
+use windows_capture::graphics_capture_api::InternalCaptureControl;
+use windows_capture::settings::{
+    ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings, MinimumUpdateIntervalSettings,
+    SecondaryWindowSettings, Settings,
+};
+use windows_capture::window::Window;
+
+pub type OnFrame = Box<dyn FnMut(Frame) + Send>;
+
+struct Handler {
+    every: Duration,
+    last: Option<Instant>,
+    on_frame: OnFrame,
+}
+
+impl GraphicsCaptureApiHandler for Handler {
+    type Flags = (Duration, OnFrame);
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn new(context: Context<Self::Flags>) -> Result<Self, Self::Error> {
+        let (every, on_frame) = context.flags;
+        Ok(Self { every, last: None, on_frame })
+    }
+
+    fn on_frame_arrived(
+        &mut self,
+        frame: &mut windows_capture::frame::Frame,
+        _: InternalCaptureControl,
+    ) -> Result<(), Self::Error> {
+        // Windows only promises "about" the interval asked for. Copying the picture is what costs.
+        if self.last.is_some_and(|t| t.elapsed() < self.every.mul_f32(0.8)) {
+            return Ok(());
+        }
+        self.last = Some(Instant::now());
+        let (width, height) = (frame.width() as usize, frame.height() as usize);
+        let mut buffer = frame.buffer()?;
+        let pitch = buffer.row_pitch() as usize;
+        if let Some(picture) = game_picture(width, height, pitch, buffer.as_raw_buffer()) {
+            (self.on_frame)(picture);
+        }
+        Ok(())
+    }
+}
+
+/// The 16:9 picture at the bottom of a window's RGBA pixels: a title bar, if any, is above it. None
+/// when the window isn't at least that tall (another aspect ratio, minimised).
+pub fn game_picture(width: usize, height: usize, pitch: usize, rgba: &[u8]) -> Option<Frame> {
+    let tall = width * 9 / 16;
+    if width < 640 || height < tall {
+        return None;
+    }
+    let mut rgb = Vec::with_capacity(width * tall * 3);
+    for row in rgba.chunks(pitch).skip(height - tall).take(tall) {
+        rgb.extend(row[..width * 4].as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]));
+    }
+    Some(Frame::new(width, tall, rgb))
+}
+
+/// Hands over a picture of the window with exactly this title about every `every`, until it closes.
+/// Err when there's no such window.
+pub fn watch(title: &str, every: Duration, on_frame: OnFrame) -> Result<(), String> {
+    let window = Window::from_name(title).map_err(|e| e.to_string())?;
+    let settings = Settings::new(
+        window,
+        CursorCaptureSettings::WithoutCursor,
+        DrawBorderSettings::WithoutBorder,
+        SecondaryWindowSettings::Default,
+        MinimumUpdateIntervalSettings::Custom(every),
+        DirtyRegionSettings::Default,
+        ColorFormat::Rgba8,
+        (every, on_frame),
+    );
+    Handler::start(settings).map_err(|e| e.to_string())
+}

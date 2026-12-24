@@ -1,0 +1,42 @@
+// Where things are in Deadlock's HUD, measured on a 2560x1440 frame.
+// The item grid must match detector/src/layout.rs, the skills detector/src/skills.rs.
+export type LayoutName = 'match' | 'shop'
+export type Box = { x: number; y: number; width: number; height: number }
+
+export const FRAME = { width: 2560, height: 1440 }
+
+const GRID_TOP = { match: 1261, shop: 1208 }
+/** The four skills' discs. Seasonal events put frames around them that spread them out. */
+const BARS = {
+  match: { radius: 48, centers: [[1099, 1363], [1219, 1341], [1340, 1341], [1459, 1363]] },
+  matchFestive: { radius: 56, centers: [[1073, 1365], [1211, 1343], [1349, 1343], [1487, 1365]] },
+  shop: { radius: 42, centers: [[1130, 1377], [1230, 1377], [1330, 1377], [1430, 1377]] },
+  shopFestive: { radius: 48, centers: [[1106, 1378], [1222, 1378], [1338, 1378], [1454, 1378]] },
+} as const
+export type BarName = keyof typeof BARS
+
+export const isBar = (name: unknown): name is BarName =>
+  typeof name === 'string' && Object.hasOwn(BARS, name)
+
+export function itemBox(layout: LayoutName, slot: number): Box {
+  return {
+    x: 34 + 82 * (slot % 6),
+    y: GRID_TOP[layout] + 82 * Math.floor(slot / 6),
+    width: 72,
+    height: 72,
+  }
+}
+
+export function skillBox(bar: BarName, index: number): Box {
+  const { radius, centers } = BARS[bar]
+  const [x, y] = centers[index]!
+  return { x: x - radius, y: y - radius, width: radius * 2, height: radius * 2 }
+}
+
+/** The part of the player the 16:9 video fills: the rest is black bars. */
+export function videoBox(player: { width: number; height: number }): Box {
+  const scale = Math.min(player.width / FRAME.width, player.height / FRAME.height)
+  const width = FRAME.width * scale
+  const height = FRAME.height * scale
+  return { x: (player.width - width) / 2, y: (player.height - height) / 2, width, height }
+}

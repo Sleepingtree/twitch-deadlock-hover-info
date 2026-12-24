@@ -1,0 +1,143 @@
+:root {
+  color: #efe6d2;
+  font: 13px/1.4 system-ui, sans-serif;
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+body {
+  overflow: hidden;
+  background: transparent;
+}
+.zone {
+  position: fixed;
+  border-radius: 6px;
+}
+.zone:hover {
+  box-shadow: 0 0 0 2px #efe6d2;
+}
+
+.build {
+  position: fixed;
+  left: 0;
+  top: 32%;
+  display: flex;
+  align-items: flex-start;
+}
+.build button {
+  padding: 10px 5px;
+  border: 0;
+  border-radius: 0 6px 6px 0;
+  background: #1d1a17e0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  writing-mode: vertical-rl;
+  cursor: pointer;
+}
+.build button:hover,
+.build button:focus-visible {
+  background: #4a3f33;
+}
+.build ul {
+  display: grid;
+  grid-template-columns: repeat(4, 36px);
+  gap: 4px;
+  margin-left: 4px;
+  padding: 6px;
+  border-radius: 6px;
+  background: #1d1a17e0;
+  list-style: none;
+}
+.build img {
+  display: block;
+  width: 36px;
+  height: 36px;
+  border-radius: 4px;
+}
+.build li:hover img {
+  outline: 2px solid #efe6d2;
+}
+
+.tooltip {
+  position: fixed;
+  left: 36px;
+  bottom: max(88px, 21vh);
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  pointer-events: none;
+}
+.tooltip.beside-build {
+  left: 208px;
+  top: max(90px, 12vh);
+  bottom: auto;
+  align-items: flex-start;
+}
+.card {
+  --accent: #b9a27c;
+  width: 300px;
+  overflow: hidden;
+  border-top: 3px solid var(--accent);
+  border-radius: 6px;
+  background: #1d1a17f2;
+  box-shadow: 0 4px 16px #0008;
+}
+.card.weapon {
+  --accent: #e8941f;
+}
+.card.vitality {
+  --accent: #7cb822;
+}
+.card.spirit {
+  --accent: #c78cff;
+}
+.card header {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+}
+.card header img {
+  width: 40px;
+  height: 40px;
+  border-radius: 4px;
+}
+.card h2 {
+  font-size: 16px;
+  line-height: 1.2;
+}
+.card header span {
+  color: var(--accent);
+  font-size: 12px;
+}
+.card section {
+  padding: 7px 10px;
+  border-top: 1px solid #ffffff1a;
+}
+.card h3 {
+  color: var(--accent);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.card p {
+  white-space: pre-line;
+}
+.card strong {
+  color: #fff;
+}
+.card dl div {
+  display: flex;
+  justify-content: space-between;
+}
+.card dt {
+  opacity: 0.75;
+}
+.card dd {
+  font-weight: 600;
+}
+.card ol {
+  padding-left: 18px;
+}

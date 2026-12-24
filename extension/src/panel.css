@@ -1,0 +1,14 @@
+body {
+  margin: 0;
+  padding: 16px;
+  background: #1d1a17;
+  color: #efe6d2;
+  font: 14px/1.4 system-ui, sans-serif;
+}
+h1 {
+  margin: 0 0 6px;
+  font-size: 18px;
+}
+p {
+  margin: 0;
+}

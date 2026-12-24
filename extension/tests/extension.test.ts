@@ -1,0 +1,88 @@
+import { expect, test } from 'bun:test'
+import snapshot from '../../data/snapshot.json'
+import type { Snapshot } from '../src/data.ts'
+import { delayed } from '../src/delay.ts'
+import { stateAt } from '../src/dev/timeline.ts'
+import { fillIn, parseTexts } from '../scripts/game-text.ts'
+import { itemBox, videoBox } from '../src/hud.ts'
+import { toRuns } from '../src/richText.ts'
+import { parseState } from '../src/state.ts'
+
+test('reads the state the detector writes', async () => {
+  const sample = await Bun.file(`${import.meta.dir}/../../data/state.sample.json`).text()
+  const state = parseState(sample)
+  expect(state?.layout).toBe('match')
+  expect(state?.bar).toBe('matchFestive')
+  expect(snapshot.heroes.find((h) => h.id === state?.hero)?.name).toBe('Bebop')
+  expect(state?.items).toHaveLength(12)
+  expect(snapshot.items.find((i) => i.id === state?.items[0])?.name).toBe('Point Blank')
+})
+
+test('ignores messages it does not understand', () => {
+  for (const bad of ['', 'null', '{}', '{"v":2}', '{"v":1,"layout":"x","hero":null,"bar":null,"items":[]}', '{"v":1,"layout":"match","hero":null,"bar":"toString","alternate":false,"items":[]}'])
+    expect(parseState(bad)).toBeNull()
+})
+
+test('a full state fits in one Twitch message (5 KB)', () => {
+  const items = Array.from({ length: 12 }, () => 4294967295)
+  expect(JSON.stringify({ v: 1, layout: 'match', hero: 99, bar: 'matchFestive', alternate: false, items }).length).toBeLessThan(5000)
+})
+
+test('descriptions become plain runs', () => {
+  const html = 'Deal <svg viewBox="0"><path d="M0"/></svg>\n<span class="highlight">fire</span> &amp; ice<br><br>Slow'
+  expect(toRuns(html)).toEqual([
+    { text: 'Deal ' },
+    { text: 'fire', strong: true },
+    { text: ' & ice\n\nSlow' },
+  ])
+})
+
+test('brackets around a key icon go with it', () => {
+  expect(toRuns('Move (<svg><path/></svg>): leap')).toEqual([{ text: 'Move: leap' }])
+})
+
+test('no markup is left in the snapshot', () => {
+  const texts: string[] = []
+  JSON.stringify(snapshot, (_key, value: unknown) => {
+    if (typeof value === 'string') texts.push(value)
+    return value
+  })
+  expect(texts.filter((t) => /<\/?[a-z]|\{[a-z]/i.test(t))).toEqual([])
+})
+
+test('the video is centred between black bars', () => {
+  expect(videoBox({ width: 1280, height: 800 })).toEqual({ x: 0, y: 40, width: 1280, height: 720 })
+  expect(itemBox('match', 7)).toEqual({ x: 116, y: 1343, width: 72, height: 72 })
+})
+
+test('messages wait for the video and stay in order', async () => {
+  let latency = 0.05
+  const shown: number[] = []
+  const queue = delayed<number>(() => latency, (n) => shown.push(n))
+  queue.push(1)
+  latency = 0
+  queue.push(2)
+  expect(shown).toEqual([])
+  await Bun.sleep(120)
+  expect(shown).toEqual([1, 2])
+})
+
+test('a replay shows the last state before the video position, also after seeking back', () => {
+  const timeline = [2, 5].map((at) => ({ at, state: { ...parseState('{"v":1,"layout":null,"hero":null,"bar":null,"alternate":false,"items":[]}')!, hero: at } }))
+  expect([0, 2, 4.9, 7, 3].map((t) => stateAt(timeline, t)?.hero)).toEqual([undefined, 2, 2, 5, 2])
+})
+
+test('every skill says what it does, in both of Silver\'s forms', () => {
+  const skills = (snapshot as unknown as Snapshot).heroes.flatMap((h) =>
+    h.abilities.flatMap((a) => (a.alternate ? [a, a.alternate] : [a])),
+  )
+  expect(skills.filter((a) => !a.text.length || a.upgrades.some((u) => !u.length)).map((a) => a.name)).toEqual([])
+  expect(skills.filter((a) => a.form === 'Wolf form').map((a) => a.name)).toEqual([
+    'Go For The Throat', 'Mauling Leap', 'Tail Whack',
+  ])
+})
+
+test("the game's own texts are read and filled in", () => {
+  const texts = parseTexts(`"lang"\n{\n\t"a_desc""Deal <b class=\\"x\\">{s:Hit}</b> {g:citadel_inline_attribute:'Heal'}"\n\t"InlineAttribute_Heal"\t"heal"\n}`)
+  expect(fillIn(texts.get('a_desc')!, texts, () => '5')).toBe('Deal <b class="x">5</b> heal')
+})

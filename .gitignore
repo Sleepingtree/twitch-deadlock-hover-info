@@ -1,0 +1,12 @@
+node_modules
+target
+dist
+dist-demo
+*.zip
+.env
+.DS_Store
+
+# Valve's art: recreate with `bun run fetch:data` in extension/
+data/icons/
+# Frames pulled from recordings
+detector/frames/

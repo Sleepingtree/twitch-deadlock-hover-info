@@ -1,0 +1,25 @@
+{
+  "name": "deadlock-hover-extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun scripts/dev.ts",
+    "replay": "bun scripts/dev.ts replay",
+    "live": "bun scripts/dev.ts live",
+    "build": "bun scripts/build.ts",
+    "build:demo": "bun scripts/build.ts --demo",
+    "fetch:data": "bun scripts/fetch-data.ts",
+    "test": "bun test",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.1.2"
+  }
+}
