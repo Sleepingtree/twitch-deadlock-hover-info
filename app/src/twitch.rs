@@ -17,11 +17,12 @@ use sha2::{Digest, Sha256};
 /// The extension's: messages go to it. Neither id is a secret.
 const EXTENSION_ID: &str = "1oxri5kd12ukurifresx8dsg6ny7j0";
 /// The app's own, of client type Public: only those can renew a login without a secret. The website
-/// only takes logins to this one (`routes/tooltips.pass.ts`).
+/// only takes logins to this one (`tooltipPass.ts`).
 const LOGIN_ID: &str = "ukmenfg3xjjn54cn0et1j0wi2o2xtz";
 /// Where Twitch sends the browser back to. Registered with Twitch as http://localhost:43917.
 const PORT: u16 = 43917;
-const SERVER: &str = "https://sleepingtree.tv/tooltips/pass";
+/// Where to get passes: the website, then its backup, which doesn't need the website's computer.
+pub const SERVERS: [&str; 2] = ["https://sleepingtree.tv/tooltips/pass", "https://tooltips.sleepingtree.tv/pass"];
 /// How long the streamer has to approve it.
 const PATIENCE: Duration = Duration::from_secs(600);
 
@@ -29,7 +30,7 @@ pub struct Twitch {
     http: Client,
     id: String,
     helix: String,
-    server: String,
+    servers: Vec<String>,
     port: u16,
 }
 
@@ -78,7 +79,7 @@ impl Twitch {
             http,
             id: "https://id.twitch.tv/oauth2".into(),
             helix: "https://api.twitch.tv/helix".into(),
-            server: server.unwrap_or_else(|| SERVER.into()),
+            servers: server.map_or_else(|| SERVERS.map(String::from).into(), |server| vec![server]),
             port: PORT,
         })
     }
@@ -169,7 +170,16 @@ impl Twitch {
     }
 
     pub fn pass(&self, login: &Login) -> Result<Pass, Refused> {
-        read(self.http.post(&self.server).bearer_auth(&login.access_token))
+        let mut refused = Refused::NoAnswer("nowhere to ask".into());
+        for server in &self.servers {
+            match read(self.http.post(server).bearer_auth(&login.access_token)) {
+                // Down, or it can't reach Twitch. Any other refusal is about the login: the next
+                // one would say the same.
+                Err(why @ (Refused::NoAnswer(_) | Refused::Answer(500.., _))) => refused = why,
+                answer => return answer,
+            }
+        }
+        Err(refused)
     }
 
     pub fn send(&self, pass: &Pass, state: &State) -> Result<(), Refused> {
@@ -307,7 +317,7 @@ pub mod tests {
                 write!(stream, "HTTP/1.1 {status} X\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}").unwrap();
             }
         });
-        let twitch = Twitch { http: Client::new(), id: base.clone(), helix: base.clone(), server: format!("{base}/pass"), port: 0 };
+        let twitch = Twitch { http: Client::new(), id: base.clone(), helix: base.clone(), servers: vec![format!("{base}/pass")], port: 0 };
         (twitch, got)
     }
 
@@ -387,6 +397,30 @@ pub mod tests {
     fn says_why_the_website_refused() {
         let (twitch, _got) = fake(&[(401, r#"{"error":"login expired"}"#)]);
         assert_eq!(twitch.pass(&login()).err().unwrap().text(), "refused: 401 login expired");
+    }
+
+    #[test]
+    fn asks_the_backup_when_the_website_is_down() {
+        let pass = r#"{"channel":"42","pass":"signed","expires_at":1800003600}"#;
+        let (mut twitch, got) = fake(&[(503, "Back soon"), (200, pass), (200, pass)]);
+        let base = twitch.id.clone();
+        twitch.servers = vec![format!("{base}/pass"), format!("{base}/backup")];
+        assert_eq!(twitch.pass(&login()).unwrap().pass, "signed");
+        assert!(got.recv().unwrap().starts_with("POST /pass "));
+        assert!(got.recv().unwrap().starts_with("POST /backup "));
+
+        // Nothing listens there, like when the internet at home is out.
+        twitch.servers[0] = "http://127.0.0.1:1/pass".into();
+        assert_eq!(twitch.pass(&login()).unwrap().pass, "signed");
+        assert!(got.recv().unwrap().starts_with("POST /backup "));
+    }
+
+    #[test]
+    fn a_refused_login_is_not_tried_at_the_backup() {
+        let (mut twitch, got) = fake(&[(401, r#"{"error":"login expired"}"#)]);
+        twitch.servers.push(format!("{}/backup", twitch.id));
+        assert_eq!(twitch.pass(&login()).err().unwrap().text(), "refused: 401 login expired");
+        assert_eq!(got.iter().count(), 1);
     }
 
     #[test]

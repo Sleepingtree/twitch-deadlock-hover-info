@@ -371,11 +371,13 @@ mod tests {
     /// `cargo test -- --ignored`, with the app not running (a login can only be renewed once).
     #[test]
     #[ignore = "needs the login the app saved, and the internet"]
-    fn the_website_gives_a_pass_twitch_takes() {
-        let (twitch, store) = (Twitch::new(None).unwrap(), Store::open().unwrap());
-        let mut service = Service::new(twitch, store, std::sync::mpsc::channel().0);
-        service.try_to_send(&nothing()).unwrap();
-        assert!(service.pass.is_some());
+    fn the_website_and_its_backup_give_a_pass_twitch_takes() {
+        for server in crate::twitch::SERVERS {
+            let (twitch, store) = (Twitch::new(Some(server.into())).unwrap(), Store::open().unwrap());
+            let mut service = Service::new(twitch, store, std::sync::mpsc::channel().0);
+            service.try_to_send(&nothing()).unwrap();
+            assert!(service.pass.is_some(), "{server}");
+        }
     }
 
     #[test]
