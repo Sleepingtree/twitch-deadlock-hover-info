@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Deadlock Tooltips</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #18181b; color: #efeff1; font: 14px/1.45 'Segoe UI', system-ui; user-select: none; cursor: default; }
+  h1 { margin: 0; font-size: 20px; line-height: 1.2; }
+  p { margin: 0; color: #adadb8; }
+  .status { display: flex; gap: 14px; align-items: flex-start; min-height: 68px; }
+  .dot { flex: none; width: 12px; height: 12px; margin-top: 6px; border-radius: 50%; background: #63636e; }
+  .on .dot { background: #2fae86; box-shadow: 0 0 0 4px #2fae8633; }
+  .status p { margin-top: 4px; }
+  #problem { margin-top: 12px; padding: 10px 12px; border-radius: 6px; background: #3b2a14; color: #f2c572; overflow-wrap: anywhere; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-top: 1px solid #2f2f35; }
+  .status + .row, #problem + .row { margin-top: 16px; }
+  .row b { display: block; font-weight: 600; }
+  .row p { font-size: 12.5px; }
+  button { flex: none; border: 0; border-radius: 6px; padding: 8px 14px; background: #35353b; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { background: #45454d; }
+  button.main { background: #217a5f; }
+  button.main:hover { background: #289272; }
+  input { flex: none; appearance: none; width: 40px; height: 22px; margin: 0; border-radius: 11px; background: #53535f; position: relative; cursor: pointer; transition: background .15s; }
+  input::before { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+  input:checked { background: #2fae86; }
+  input:checked::before { left: 21px; }
+  :focus-visible { outline: 2px solid #5fdcae; outline-offset: 2px; }
+  footer { position: fixed; left: 24px; bottom: 16px; font-size: 12px; color: #7c7c88; }
+  [hidden] { display: none !important; }
+</style>
+<body>
+  <div class="status" id="status" role="status">
+    <span class="dot"></span>
+    <div><h1 id="title">Starting…</h1><p id="text"></p></div>
+  </div>
+  <p id="problem" role="alert" hidden></p>
+  <div class="row">
+    <div><b id="account">Twitch</b><p id="accountText"></p></div>
+    <button id="connect" class="main" onclick="press('connect')">Connect with Twitch</button>
+    <button id="disconnect" onclick="press('disconnect')">Disconnect</button>
+  </div>
+  <label class="row">
+    <span><b>Send tooltips to viewers</b><p>Switch off to pause until you switch it on again.</p></span>
+    <input id="sending" type="checkbox" onchange="this.checked ? press('resume') : press('pause')">
+  </label>
+  <label class="row">
+    <span><b>Start with Windows</b><p id="startText">Stays next to the clock, without this window.</p></span>
+    <input id="start" type="checkbox" onchange="this.checked ? press('start with windows') : press(&quot;don't start with windows&quot;)">
+  </label>
+  <footer id="version"></footer>
+  <script>
+    const $ = (id) => document.getElementById(id)
+    const press = (name) => window.ipc.postMessage(name)
+    function show(s) {
+      $('status').classList.toggle('on', s.on)
+      $('title').textContent = s.title
+      $('text').textContent = s.text
+      $('problem').hidden = !s.problem
+      $('problem').textContent = s.problem ?? ''
+      $('account').textContent = s.account ?? 'Twitch'
+      $('accountText').textContent = s.account ? 'Connected to Twitch' : 'It only sees which channel is yours.'
+      $('connect').hidden = !!s.account
+      $('connect').textContent = s.connecting ? 'Open the page again' : 'Connect with Twitch'
+      $('disconnect').hidden = !s.account
+      $('sending').checked = !s.paused
+      $('start').checked = s.startWithWindows
+      if (s.testBuild) $('startText').textContent = 'Test build: remembered, but Windows won’t start it.'
+      $('version').textContent = `Version ${s.version}${s.testBuild ? ' (test build)' : ''}`
+    }
+    press('ready')
+  </script>
+</body>
+</html>

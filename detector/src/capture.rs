@@ -13,26 +13,28 @@ use windows_capture::settings::{
 use windows_capture::window::Window;
 
 pub type OnFrame = Box<dyn FnMut(Frame) + Send>;
+/// Gets None for a picture that isn't 16:9. False = stop watching.
+type OnPicture = Box<dyn FnMut(Option<Frame>) -> bool + Send>;
 
 struct Handler {
     every: Duration,
     last: Option<Instant>,
-    on_frame: OnFrame,
+    on_picture: OnPicture,
 }
 
 impl GraphicsCaptureApiHandler for Handler {
-    type Flags = (Duration, OnFrame);
+    type Flags = (Duration, OnPicture);
     type Error = Box<dyn std::error::Error + Send + Sync>;
 
     fn new(context: Context<Self::Flags>) -> Result<Self, Self::Error> {
-        let (every, on_frame) = context.flags;
-        Ok(Self { every, last: None, on_frame })
+        let (every, on_picture) = context.flags;
+        Ok(Self { every, last: None, on_picture })
     }
 
     fn on_frame_arrived(
         &mut self,
         frame: &mut windows_capture::frame::Frame,
-        _: InternalCaptureControl,
+        control: InternalCaptureControl,
     ) -> Result<(), Self::Error> {
         // Windows only promises "about" the interval asked for. Copying the picture is what costs.
         if self.last.is_some_and(|t| t.elapsed() < self.every.mul_f32(0.8)) {
@@ -42,8 +44,8 @@ impl GraphicsCaptureApiHandler for Handler {
         let (width, height) = (frame.width() as usize, frame.height() as usize);
         let mut buffer = frame.buffer()?;
         let pitch = buffer.row_pitch() as usize;
-        if let Some(picture) = game_picture(width, height, pitch, buffer.as_raw_buffer()) {
-            (self.on_frame)(picture);
+        if !(self.on_picture)(game_picture(width, height, pitch, buffer.as_raw_buffer())) {
+            control.stop();
         }
         Ok(())
     }
@@ -65,7 +67,21 @@ pub fn game_picture(width: usize, height: usize, pitch: usize, rgba: &[u8]) -> O
 
 /// Hands over a picture of the window with exactly this title about every `every`, until it closes.
 /// Err when there's no such window.
-pub fn watch(title: &str, every: Duration, on_frame: OnFrame) -> Result<(), String> {
+pub fn watch(title: &str, every: Duration, mut on_frame: OnFrame) -> Result<(), String> {
+    watch_while(title, every, move |picture| {
+        if let Some(frame) = picture {
+            on_frame(frame);
+        }
+        true
+    })
+}
+
+/// The same until `on_picture` says false. It gets None for a picture that isn't 16:9.
+pub fn watch_while(
+    title: &str,
+    every: Duration,
+    on_picture: impl FnMut(Option<Frame>) -> bool + Send + 'static,
+) -> Result<(), String> {
     let window = Window::from_name(title).map_err(|e| e.to_string())?;
     let settings = Settings::new(
         window,
@@ -75,7 +91,7 @@ pub fn watch(title: &str, every: Duration, on_frame: OnFrame) -> Result<(), Stri
         MinimumUpdateIntervalSettings::Custom(every),
         DirtyRegionSettings::Default,
         ColorFormat::Rgba8,
-        (every, on_frame),
+        (every, Box::new(on_picture) as OnPicture),
     );
     Handler::start(settings).map_err(|e| e.to_string())
 }

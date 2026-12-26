@@ -1,0 +1,408 @@
+//! The work, on a thread of its own: sleeps until there's a game and the channel is live, then reads
+//! the HUD and sends it to the viewers. Asleep it only asks Windows for the game's window now and then.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use deadlock_detector::{EVENT_SLOTS, SLOTS, State};
+
+use crate::reader::Reader;
+use crate::store::Store;
+use crate::twitch::{Login, Pass, Refused, Twitch};
+use crate::win;
+
+/// The game's own window, also in custom games. Not Hyperline's app, which is always open.
+const GAME_WINDOW: &str = "Deadlock";
+/// Between looks for the game.
+const ASLEEP: Duration = Duration::from_secs(5);
+/// Between looks for something new to send. Twitch takes 100 messages a minute per channel.
+const TICK: Duration = Duration::from_secs(1);
+/// The state is repeated this often: a viewer who just joined has nothing until the next message, and
+/// the extension hides its zones after 35 s without one (its delay.ts).
+const REPEAT: Duration = Duration::from_secs(10);
+/// Between asking Twitch whether the channel is live.
+const LIVE_EVERY: Duration = Duration::from_secs(60);
+/// After something went wrong.
+const RETRY: Duration = Duration::from_secs(15);
+
+pub enum Command {
+    Connect,
+    Disconnect,
+    Pause(bool),
+    /// From the thread that waits for the streamer to approve the login.
+    LoggedIn(Result<Login, String>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum What {
+    NotConnected,
+    /// Waiting for the streamer to approve it in the browser.
+    Connecting,
+    Paused,
+    NoGame,
+    NotLive,
+    /// The game isn't 16:9.
+    WrongShape,
+    Sending,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Status {
+    pub what: What,
+    pub account: Option<String>,
+    pub problem: Option<String>,
+    pub paused: bool,
+}
+
+pub struct Service {
+    twitch: Arc<Twitch>,
+    store: Store,
+    /// The detector's data.
+    data: PathBuf,
+    to_self: Sender<Command>,
+    login: Option<Login>,
+    /// Twitch's page, while the login waits to be approved.
+    connecting: Option<String>,
+    paused: bool,
+    /// Whether the channel was live, and when to ask again.
+    live: Option<(bool, Instant)>,
+    pass: Option<Pass>,
+    reader: Option<Reader>,
+    /// What viewers have, and since when.
+    sent: Option<(State, Instant)>,
+    problem: Option<String>,
+    /// Nothing is sent before this.
+    not_before: Instant,
+}
+
+impl Service {
+    pub fn new(twitch: Twitch, store: Store, data: PathBuf, to_self: Sender<Command>) -> Service {
+        Service {
+            twitch: Arc::new(twitch),
+            login: store.login(),
+            paused: store.settings().paused,
+            store,
+            data,
+            to_self,
+            connecting: None,
+            live: None,
+            pass: None,
+            reader: None,
+            sent: None,
+            problem: None,
+            not_before: Instant::now(),
+        }
+    }
+
+    /// Until the app ends. `report` hears of every change.
+    pub fn run(mut self, commands: Receiver<Command>, report: impl Fn(Status)) {
+        let mut told = None;
+        loop {
+            let what = self.step(win::window_open(GAME_WINDOW));
+            let account = self.login.as_ref().map(|login| login.account.clone());
+            let status = Status { what, account, problem: self.problem.clone(), paused: self.paused };
+            if told.as_ref() != Some(&status) {
+                report(status.clone());
+                told = Some(status);
+            }
+            match commands.recv_timeout(if self.reader.is_some() { TICK } else { ASLEEP }) {
+                Ok(command) => self.obey(command),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+    }
+
+    fn step(&mut self, game: bool) -> What {
+        let what = self.now(game);
+        if what != What::Sending {
+            self.stop();
+            return what;
+        }
+        let reader = self.reader.get_or_insert_with(|| Reader::start(GAME_WINDOW, self.data.clone()));
+        let seen = reader.seen();
+        let (state, wrong_shape, problem) = (seen.state.clone(), seen.wrong_shape, seen.problem.clone());
+        drop(seen);
+        if let Some(why) = problem {
+            self.problem = Some(format!("Can't read the game: {why}"));
+        } else if wrong_shape {
+            return What::WrongShape;
+        } else if let Some(state) = state {
+            self.send(state);
+        }
+        What::Sending
+    }
+
+    /// What to be doing. Asks Twitch only once there's a game.
+    fn now(&mut self, game: bool) -> What {
+        if self.connecting.is_some() {
+            return What::Connecting;
+        }
+        if self.login.is_none() {
+            return What::NotConnected;
+        }
+        if self.paused {
+            return What::Paused;
+        }
+        if !game {
+            // Asked afresh for the next game.
+            self.live = None;
+            return What::NoGame;
+        }
+        match self.is_live() {
+            _ if self.login.is_none() => What::NotConnected,
+            true => What::Sending,
+            false => What::NotLive,
+        }
+    }
+
+    fn is_live(&mut self) -> bool {
+        if let Some((live, until)) = self.live && Instant::now() < until {
+            return live;
+        }
+        let (live, again) = match self.ask(Twitch::live) {
+            Ok(live) => {
+                self.problem = None;
+                (live, LIVE_EVERY)
+            }
+            Err(why) => {
+                self.problem = Some(why);
+                // As it was: the internet being gone for a moment doesn't end the stream.
+                (self.live.is_some_and(|(live, _)| live), RETRY)
+            }
+        };
+        self.live = Some((live, Instant::now() + again));
+        live
+    }
+
+    /// Asks something that needs the login, which only works for a few hours: renews it if needed.
+    fn ask<T>(&mut self, question: impl Fn(&Twitch, &Login) -> Result<T, Refused>) -> Result<T, String> {
+        let login = self.login.as_ref().ok_or("not connected")?;
+        match question(&self.twitch, login) {
+            Err(Refused::Answer(401, _)) => {}
+            answer => return answer.map_err(Refused::text),
+        }
+        match self.twitch.renew(login) {
+            Ok(new) => {
+                let saved = self.store.save_login(Some(&new));
+                let answer = question(&self.twitch, &new).map_err(Refused::text);
+                self.login = Some(new);
+                saved.and(answer)
+            }
+            // Disconnected on Twitch's site, or not used for a month.
+            Err(Refused::Answer(400 | 401, _)) => {
+                self.forget();
+                Err("Twitch wants you to connect again".into())
+            }
+            Err(refused) => Err(refused.text()),
+        }
+    }
+
+    fn send(&mut self, state: State) {
+        let now = Instant::now();
+        if now < self.not_before || !due(self.sent.as_ref(), &state, now) {
+            return;
+        }
+        match self.try_to_send(&state) {
+            Ok(()) => {
+                self.problem = None;
+                self.sent = Some((state, now));
+            }
+            Err(why) => {
+                self.problem = Some(why);
+                self.pass = None;
+                self.not_before = now + RETRY;
+            }
+        }
+    }
+
+    fn try_to_send(&mut self, state: &State) -> Result<(), String> {
+        let soon = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() + 300;
+        let pass = match self.pass.take().filter(|pass| pass.expires_at > soon) {
+            Some(pass) => pass,
+            None => self.ask(Twitch::pass)?,
+        };
+        let sent = self.twitch.send(&pass, state).map_err(Refused::text);
+        self.pass = Some(pass);
+        sent
+    }
+
+    /// Stops reading, and takes back what viewers can still hover.
+    fn stop(&mut self) {
+        self.reader = None;
+        if let (Some((State { layout: Some(_), .. }, _)), Some(pass)) = (self.sent.take(), &self.pass) {
+            // If it fails, the extension hides them by itself a little later.
+            let _ = self.twitch.send(pass, &nothing());
+        }
+    }
+
+    fn forget(&mut self) {
+        self.stop();
+        (self.login, self.pass, self.live) = (None, None, None);
+        let _ = self.store.save_login(None);
+    }
+
+    fn obey(&mut self, command: Command) {
+        match command {
+            Command::Connect => self.connect(),
+            Command::Disconnect => {
+                self.forget();
+                self.problem = None;
+            }
+            Command::Pause(paused) => self.paused = paused,
+            Command::LoggedIn(login) => {
+                self.connecting = None;
+                self.problem = match login {
+                    Ok(login) => {
+                        let saved = self.store.save_login(Some(&login));
+                        self.login = Some(login);
+                        saved.err()
+                    }
+                    Err(why) => Some(why),
+                };
+            }
+        }
+    }
+
+    fn connect(&mut self) {
+        // Still waiting: they may have closed the page.
+        if let Some(address) = &self.connecting {
+            self.problem = win::open(address).err();
+            return;
+        }
+        let started = self.twitch.start().and_then(|started| win::open(&started.address).map(|()| started));
+        match started {
+            Ok(started) => {
+                self.problem = None;
+                self.connecting = Some(started.address.clone());
+                let (twitch, to_self) = (self.twitch.clone(), self.to_self.clone());
+                std::thread::spawn(move || to_self.send(Command::LoggedIn(twitch.wait(&started))));
+            }
+            Err(why) => self.problem = Some(why),
+        }
+    }
+}
+
+fn due(sent: Option<&(State, Instant)>, state: &State, now: Instant) -> bool {
+    match sent {
+        // Nothing sent yet: there has to be something to hover first.
+        None => state.layout.is_some(),
+        Some((last, at)) => last != state || now.duration_since(*at) >= REPEAT,
+    }
+}
+
+/// Nothing to hover.
+pub fn nothing() -> State {
+    State { v: 1, layout: None, hero: None, bar: None, alternate: false, items: [None; SLOTS], event: [None; EVENT_SLOTS] }
+}
+
+#[cfg(test)]
+mod tests {
+    use deadlock_detector::Layout;
+
+    use super::*;
+    use crate::store::temporary;
+    use crate::twitch::tests::{fake, login};
+
+    fn service(name: &str, answers: &[(u16, &str)]) -> (Service, Receiver<String>) {
+        let (twitch, got) = fake(answers);
+        let store = temporary(name);
+        store.save_login(Some(&login())).unwrap();
+        (Service::new(twitch, store, PathBuf::new(), std::sync::mpsc::channel().0), got)
+    }
+
+    fn playing() -> State {
+        State { layout: Some(Layout::Match), ..nothing() }
+    }
+
+    const LIVE: &str = r#"{"data":[{"type":"live"}]}"#;
+    const OFFLINE: &str = r#"{"data":[]}"#;
+    const PASS: &str = r#"{"channel":"42","pass":"signed","expires_at":99999999999}"#;
+
+    #[test]
+    fn sleeps_without_asking_anyone_until_there_is_a_game() {
+        let (mut service, got) = service("asleep", &[(200, OFFLINE)]);
+        assert_eq!(service.step(false), What::NoGame);
+        assert!(got.try_recv().is_err() && service.reader.is_none());
+        assert_eq!(service.step(true), What::NotLive);
+        assert!(got.try_recv().is_ok() && service.reader.is_none());
+        // Not asked again yet: there's no second answer.
+        assert_eq!(service.step(true), What::NotLive);
+        assert_eq!(service.problem, None);
+    }
+
+    #[test]
+    fn paused_or_without_a_login_it_does_nothing() {
+        let (mut service, got) = service("paused", &[]);
+        service.obey(Command::Pause(true));
+        assert_eq!(service.step(true), What::Paused);
+        service.obey(Command::Pause(false));
+        service.obey(Command::Disconnect);
+        assert_eq!(service.step(true), What::NotConnected);
+        assert!(service.store.login().is_none() && got.try_recv().is_err());
+    }
+
+    #[test]
+    fn stays_paused_after_a_restart() {
+        let store = temporary("restart");
+        store.save_settings(&crate::store::Settings { paused: true, ..Default::default() }).unwrap();
+        store.save_login(Some(&login())).unwrap();
+        let mut service = Service::new(fake(&[]).0, store, PathBuf::new(), std::sync::mpsc::channel().0);
+        assert_eq!(service.step(true), What::Paused);
+    }
+
+    #[test]
+    fn renews_the_login_and_keeps_the_new_one() {
+        let renewed = r#"{"access_token":"access2","refresh_token":"refresh2"}"#;
+        let expired = r#"{"status":401,"message":"Invalid OAuth token"}"#;
+        let (mut service, got) = service("renew", &[(401, expired), (200, renewed), (200, LIVE)]);
+        assert_eq!(service.now(true), What::Sending);
+        let asked: Vec<String> = got.try_iter().collect();
+        assert!(asked[1].contains("refresh_token=refresh1") && asked[2].contains("Bearer access2"), "{asked:?}");
+        let kept = serde_json::to_string(&service.store.login().unwrap()).unwrap();
+        assert!(kept.contains("refresh2") && kept.contains("sleepy"));
+    }
+
+    #[test]
+    fn asks_to_connect_again_when_the_login_is_gone() {
+        let refused = r#"{"status":400,"message":"Invalid refresh token"}"#;
+        let (mut service, _got) = service("gone", &[(401, "{}"), (400, refused)]);
+        assert_eq!(service.now(true), What::NotConnected);
+        assert!(service.problem.unwrap().contains("connect again") && service.store.login().is_none());
+    }
+
+    #[test]
+    fn a_moment_without_internet_changes_nothing() {
+        let (mut service, _got) = service("offline", &[(200, LIVE), (500, "")]);
+        assert_eq!(service.now(true), What::Sending);
+        service.live = Some((true, Instant::now()));
+        assert_eq!(service.now(true), What::Sending);
+        assert!(service.problem.is_some());
+    }
+
+    #[test]
+    fn sends_changes_at_once_and_repeats_the_rest() {
+        let start = Instant::now();
+        assert!(!due(None, &nothing(), start));
+        assert!(due(None, &playing(), start));
+        let sent = (playing(), start);
+        assert!(!due(Some(&sent), &playing(), start + TICK));
+        assert!(due(Some(&sent), &nothing(), start + TICK));
+        assert!(due(Some(&sent), &playing(), start + REPEAT));
+    }
+
+    #[test]
+    fn one_pass_does_for_many_messages_and_stopping_takes_them_back() {
+        let (mut service, got) = service("send", &[(200, PASS), (204, ""), (204, ""), (204, "")]);
+        service.send(playing());
+        service.send(State { hero: Some(15), ..playing() });
+        assert_eq!(service.problem, None);
+        assert_eq!(service.step(false), What::NoGame);
+        let asked: Vec<String> = got.try_iter().collect();
+        let lines: Vec<&str> = asked.iter().map(|asked| asked.split(' ').nth(1).unwrap()).collect();
+        assert_eq!(lines, ["/pass", "/extensions/pubsub", "/extensions/pubsub", "/extensions/pubsub"]);
+        assert!(asked[3].contains(r#"\"layout\":null"#), "{}", asked[3]);
+    }
+}
