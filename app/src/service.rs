@@ -66,6 +66,8 @@ pub struct Service {
     /// Twitch's page, while the login waits to be approved.
     connecting: Option<String>,
     paused: bool,
+    /// Also when the channel isn't live: to try the app without streaming (TOOLTIPS_OFFLINE=1).
+    offline_too: bool,
     /// Whether the channel was live, and when to ask again.
     live: Option<(bool, Instant)>,
     pass: Option<Pass>,
@@ -83,6 +85,7 @@ impl Service {
             twitch: Arc::new(twitch),
             login: store.login(),
             paused: store.settings().paused,
+            offline_too: std::env::var_os("TOOLTIPS_OFFLINE").is_some(),
             store,
             data,
             to_self,
@@ -159,6 +162,9 @@ impl Service {
     }
 
     fn is_live(&mut self) -> bool {
+        if self.offline_too {
+            return true;
+        }
         if let Some((live, until)) = self.live && Instant::now() < until {
             return live;
         }
@@ -342,6 +348,25 @@ mod tests {
         service.obey(Command::Disconnect);
         assert_eq!(service.step(true), What::NotConnected);
         assert!(service.store.login().is_none() && got.try_recv().is_err());
+    }
+
+    #[test]
+    fn can_be_tried_without_streaming() {
+        let (mut service, got) = service("offline-too", &[]);
+        service.offline_too = true;
+        assert_eq!((service.now(true), service.now(false)), (What::Sending, What::NoGame));
+        assert!(got.try_recv().is_err());
+    }
+
+    /// The whole way for real: this user's login, a pass from the website, a message with nothing in it.
+    /// `cargo test -- --ignored`, with the app not running (a login can only be renewed once).
+    #[test]
+    #[ignore = "needs the login the app saved, and the internet"]
+    fn the_website_gives_a_pass_twitch_takes() {
+        let (twitch, store) = (Twitch::new(None).unwrap(), Store::open().unwrap());
+        let mut service = Service::new(twitch, store, PathBuf::new(), std::sync::mpsc::channel().0);
+        service.try_to_send(&nothing()).unwrap();
+        assert!(service.pass.is_some());
     }
 
     #[test]
