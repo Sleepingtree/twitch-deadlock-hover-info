@@ -11,7 +11,6 @@ use crate::{NAME, win};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    pub start_with_windows: bool,
     pub paused: bool,
     pub update_by_itself: bool,
     /// A version that didn't start: not tried again.
@@ -20,7 +19,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { start_with_windows: true, paused: false, update_by_itself: true, failed_update: None }
+        Settings { paused: false, update_by_itself: true, failed_update: None }
     }
 }
 
@@ -45,11 +44,6 @@ impl Store {
     pub fn save_settings(&self, settings: &Settings) -> Result<(), String> {
         let text = serde_json::to_vec_pretty(settings).map_err(|err| err.to_string())?;
         std::fs::write(self.folder.join("settings.json"), text).map_err(|err| format!("settings not saved: {err}"))
-    }
-
-    /// Where a new version of the app waits to be installed.
-    pub fn update(&self) -> PathBuf {
-        self.folder.join(format!("{NAME}.update"))
     }
 
     pub fn login(&self) -> Option<Login> {
@@ -84,13 +78,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn starts_with_windows_unless_switched_off() {
+    fn updates_by_itself_unless_switched_off() {
         let store = temporary("settings");
-        assert!(store.settings().start_with_windows);
-        store.save_settings(&Settings { start_with_windows: false, ..Default::default() }).unwrap();
-        assert!(!store.settings().start_with_windows);
+        assert!(store.settings().update_by_itself);
+        store.save_settings(&Settings { update_by_itself: false, ..Default::default() }).unwrap();
+        assert!(!store.settings().update_by_itself);
         std::fs::write(store.folder.join("settings.json"), "broken").unwrap();
-        assert!(store.settings().start_with_windows);
+        assert!(store.settings().update_by_itself);
     }
 
     #[test]

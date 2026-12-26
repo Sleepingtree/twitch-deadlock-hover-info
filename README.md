@@ -13,11 +13,11 @@ Sleepingtree's channel.
 You'll need two things: the extension on your channel (once Twitch has approved it), and a small Windows
 app that sees which hero and items you have.
 
-1. Download `Deadlock-Tooltips.exe` from [Releases](https://github.com/Sleepingtree/twitch-deadlock-hover-info/releases)
-   and open it. Windows may warn that it doesn't know the app: "More info", then "Run anyway".
+1. Download `Deadlock-Tooltips-Setup.exe` from
+   [Releases](https://github.com/Sleepingtree/twitch-deadlock-hover-info/releases) and open it. Windows may warn that it doesn't know the app: "More info", then "Run anyway".
 2. Press **Connect with Twitch**. Twitch opens in your browser and asks whether the app may know who you
    are. There are no keys to make, and it asks for no permissions on your channel.
-3. That's all. The app starts with Windows and stays next to the clock. It sleeps until you're live and
+3. That's all. The app starts with Windows, unless you unticked that, and stays next to the clock. It sleeps until you're live and
    Deadlock is running.
 
 Click its icon to pause it, disconnect Twitch or stop it from starting with Windows.
@@ -45,10 +45,8 @@ Your login is kept encrypted on your PC.
 
 ### Removing it
 
-1. In the app's window, press **Disconnect** and switch off **Start with Windows**.
-2. Right-click its icon next to the clock and choose **Quit**.
-3. Delete the folder `%LOCALAPPDATA%\Deadlock Tooltips` (paste that into Explorer's address bar) and the
-   file you downloaded.
+Right-click its icon next to the clock and choose **Quit**. Then uninstall **Deadlock Tooltips** in Windows'
+Settings, under Apps. That also deletes its settings and your login.
 
 You can also take away its access under
 [Connections](https://www.twitch.tv/settings/connections) in Twitch's settings.
@@ -76,7 +74,7 @@ cd ../app && cargo test
 TOOLTIPS_OFFLINE=1 cargo run   # Git Bash; also works while you're not live
 ```
 
-A release build (`cargo run --release`) installs itself, like the download does.
+The installer is `app/installer.iss`, for [Inno Setup](https://jrsoftware.org/isinfo.php) 6.
 `CLAUDE.md` explains how it all works.
 
 ## Credits and license

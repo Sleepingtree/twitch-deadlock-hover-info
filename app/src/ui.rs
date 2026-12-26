@@ -1,6 +1,7 @@
 //! The tray icon and the settings window (settings.html). The window's web page costs memory, so it
 //! only exists while it's open.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 
@@ -39,13 +40,11 @@ pub fn run() -> Result<(), String> {
     };
     let mut only = Some(only);
     let store = Store::open()?;
-    if !TEST_BUILD && install::move_in(&store.folder, NAME)? {
-        return Ok(());
-    }
     let mut settings = store.settings();
-    let mut problem = apply(&settings).err();
+    let mut problem = None;
     let twitch = Twitch::new(std::env::var("TOOLTIPS_SERVER").ok())?;
     let updates = Updates::new(std::env::var("TOOLTIPS_RELEASES").ok())?;
+    let update_file = updates.file.clone();
     let app = std::env::current_exe().map_err(|err| err.to_string())?;
     let mut updated = std::env::args().any(|arg| arg == install::UPDATED);
     if !updated {
@@ -137,8 +136,7 @@ pub fn run() -> Result<(), String> {
             Event::UserEvent(Happened::Clicked) => wanted = true,
             Event::UserEvent(Happened::Button(name)) => {
                 if let Some(on) = start_with_windows(&name) {
-                    settings.start_with_windows = on;
-                    problem = store.save_settings(&settings).and_then(|()| apply(&settings)).err();
+                    problem = change_start(&app, on).err();
                 } else if let Some(on) = update_by_itself(&name) {
                     settings.update_by_itself = on;
                     problem = store.save_settings(&settings).err();
@@ -166,7 +164,7 @@ pub fn run() -> Result<(), String> {
         }
         // Not under someone's hands: with the window open it waits until that closes.
         if let (None, Some(Newer::Ready { version, now: true })) = (&window, status.as_ref().and_then(|status| status.newer)) {
-            if install::swap(&app, &store.update()).is_err() {
+            if install::swap(&app, &update_file).is_err() {
                 let _ = commands.send(Command::UpdateFailed(version));
                 return;
             }
@@ -196,13 +194,13 @@ fn opens_by_itself(store: &Store, updated: bool) -> bool {
 /// The heroes' pictures (PNG), by id. From build.rs.
 const PORTRAITS: &[(u32, &[u8])] = include!(concat!(env!("OUT_DIR"), "/heroes.rs"));
 
-fn apply(settings: &Settings) -> Result<(), String> {
+/// Only when the streamer switches it: at first it's as they chose in the installer.
+fn change_start(app: &Path, on: bool) -> Result<(), String> {
     if TEST_BUILD {
         return Ok(());
     }
-    let app = std::env::current_exe().map_err(|err| err.to_string())?;
     let command = format!("\"{}\"", app.display());
-    win::start_with_windows(NAME, settings.start_with_windows.then_some(&command))
+    win::start_with_windows(NAME, on.then_some(&command))
         .map_err(|err| format!("Start with Windows couldn't be changed: {err}"))
 }
 
@@ -313,7 +311,7 @@ impl SettingsWindow {
             "account": status.account,
             "paused": status.paused,
             "problem": problem.or(status.problem.as_deref()),
-            "startWithWindows": settings.start_with_windows,
+            "startWithWindows": win::starts_with_windows(NAME),
             "updateByItself": settings.update_by_itself,
             "newer": match status.newer {
                 Some(Newer::Out(version) | Newer::Ready { version, .. }) => Some(version.to_string()),

@@ -1,12 +1,12 @@
 // Signs a release, so that copies of the app out there install it (src/update.rs). In app/:
-//   bun sign.ts <Deadlock-Tooltips.exe from the draft>   writes update.txt beside it: add it to the draft
+//   bun sign.ts <update.exe from the draft>              writes update.txt beside it: add it to the draft
 //   bun sign.ts new-key                                  once: makes the key
 // The key is only in this repo's .env (gitignored), as UPDATE_SIGNING_KEY. It must never be on GitHub: it's
 // what stops someone who gets in there from sending their own program to everybody. Without it,
 // nobody's app can be updated any more, so keep a copy somewhere safe.
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from 'node:crypto'
 import { appendFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 const ENV = join(import.meta.dir, '../.env')
 const NAME = 'UPDATE_SIGNING_KEY'
@@ -36,7 +36,7 @@ if (what === 'new-key') {
   if (version !== wanted) throw new Error(`${what} is version ${version}, but app/Cargo.toml says ${wanted}`)
   const hash = createHash('sha256').update(await Bun.file(what).bytes()).digest('hex')
   const message = `deadlock-tooltips ${version} ${hash}`
-  const out = join(dirname(what), 'update.txt')
+  const out = resolve(dirname(what), 'update.txt')
   await Bun.write(out, `${sign(null, Buffer.from(message), secret).toString('base64')}\n${message}\n`)
   console.log(`Signed version ${version}: add ${out} to the release`)
 } else {

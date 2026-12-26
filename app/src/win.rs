@@ -4,7 +4,9 @@ use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, ERROR_FI
 use windows_sys::Win32::Security::Cryptography::{
     CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
 };
-use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW};
+use windows_sys::Win32::System::Registry::{
+    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
+};
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, MB_ICONERROR, MB_OK, MessageBoxW};
 
@@ -60,17 +62,39 @@ pub fn open(address: &str) -> Result<(), String> {
 pub fn start_with_windows(name: &str, command: Option<&str>) -> Result<(), String> {
     let (run, name) = (wide(RUN), wide(name));
     let result = match command {
-        Some(command) => {
-            let command = wide(command);
-            let bytes = (command.len() * 2) as u32;
-            unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, run.as_ptr(), name.as_ptr(), REG_SZ, command.as_ptr().cast(), bytes) }
-        }
+        Some(command) => write(&run, &name, command),
         None => match unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, run.as_ptr(), name.as_ptr()) } {
             ERROR_FILE_NOT_FOUND => ERROR_SUCCESS,
             result => result,
         },
     };
     if result == ERROR_SUCCESS { Ok(()) } else { Err(std::io::Error::from_raw_os_error(result as i32).to_string()) }
+}
+
+pub fn starts_with_windows(name: &str) -> bool {
+    exists(&wide(RUN), &wide(name))
+}
+
+/// What Windows' list of installed apps says, if the installer put the app there (AppId in
+/// ../installer.iss).
+pub fn installed_version(name: &str, version: &str) {
+    let key = wide(&format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{name}_is1"));
+    let value = wide("DisplayVersion");
+    if exists(&key, &value) {
+        write(&key, &value, version);
+    }
+}
+
+fn write(key: &[u16], value: &[u16], text: &str) -> u32 {
+    let text = wide(text);
+    let bytes = (text.len() * 2) as u32;
+    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr(), REG_SZ, text.as_ptr().cast(), bytes) }
+}
+
+fn exists(key: &[u16], value: &[u16]) -> bool {
+    let (nothing, no_type, no_size) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+    let result = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr(), RRF_RT_REG_SZ, no_type, nothing, no_size) };
+    result == ERROR_SUCCESS
 }
 
 /// Encrypts for this Windows user on this PC.
@@ -118,9 +142,10 @@ mod tests {
         };
         start_with_windows(&name, Some(r#""C:\nowhere\app.exe""#)).unwrap();
         let there = entry();
+        assert!(starts_with_windows(&name));
         start_with_windows(&name, None).unwrap();
         assert!(there.contains(r#""C:\nowhere\app.exe""#), "{there}");
-        assert!(!entry().contains("nowhere"));
+        assert!(!entry().contains("nowhere") && !starts_with_windows(&name));
         start_with_windows(&name, None).unwrap(); // already gone
     }
 

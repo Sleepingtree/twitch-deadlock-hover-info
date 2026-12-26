@@ -1,39 +1,17 @@
-//! The app keeps itself in its own folder, so that Windows still finds it there when the download is
-//! moved or deleted. Opening a newer download replaces it.
+//! Puts a new version in place of the running one, and the old one back if the new one doesn't start.
+//! The first one comes from the installer (../installer.iss).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use crate::update::Version;
+use crate::{NAME, win};
 
 /// Tells the app that it was started by an update and not by the streamer.
 pub const UPDATED: &str = "--updated";
 /// How long a new version has to start.
 const PATIENCE: Duration = Duration::from_secs(60);
-
-/// Puts this program in `folder` under `name` and starts it there. False if this already is that one.
-pub fn move_in(folder: &Path, name: &str) -> Result<bool, String> {
-    let here = std::env::current_exe().map_err(|err| err.to_string())?;
-    let there = folder.join(format!("{name}.exe"));
-    if !place(&here, &there).map_err(|err| format!("{name} couldn't copy itself to {}: {err}", folder.display()))? {
-        return Ok(false);
-    }
-    Command::new(&there).spawn().map_err(|err| format!("{} didn't start: {err}", there.display()))?;
-    Ok(true)
-}
-
-/// False if they're the same file.
-fn place(here: &Path, there: &Path) -> std::io::Result<bool> {
-    if there.exists() && here.canonicalize()? == there.canonicalize()? {
-        return Ok(false);
-    }
-    // Whole or not at all: a half-written program wouldn't start with Windows.
-    let new = there.with_extension("new");
-    std::fs::write(&new, std::fs::read(here)?)?;
-    std::fs::rename(new, there)?;
-    Ok(true)
-}
 
 /// Puts the download at `new` where this app is, which a running program allows, and keeps this one
 /// beside it for `back`.
@@ -65,8 +43,10 @@ pub fn starts(app: &Path, version: Version) -> bool {
     right
 }
 
-/// For the old version, which is waiting for it.
+/// After an update: says so to the old version, which is waiting for it, and to Windows' list of
+/// installed apps.
 pub fn started(app: &Path) {
+    win::installed_version(NAME, &Version::own().to_string());
     let _ = std::fs::write(app.with_extension("started"), Version::own().to_string());
 }
 
@@ -95,19 +75,6 @@ fn old(app: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn moves_in_once_and_replaces_an_older_one() {
-        let folder = crate::store::temporary("install").folder;
-        let (download, there) = (folder.join("download.exe"), folder.join("app.exe"));
-        std::fs::write(&download, "version 1").unwrap();
-        assert!(place(&download, &there).unwrap());
-        assert!(!place(&there, &there).unwrap());
-        std::fs::write(&download, "version 2").unwrap();
-        assert!(place(&download, &there).unwrap());
-        assert_eq!(std::fs::read_to_string(&there).unwrap(), "version 2");
-        assert!(!there.with_extension("new").exists());
-    }
 
     #[test]
     fn a_version_that_does_not_start_makes_way_for_the_old_one() {

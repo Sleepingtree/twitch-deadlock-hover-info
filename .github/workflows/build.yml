@@ -1,5 +1,5 @@
 # Checks everything and builds the app. A version tag (v0.1.0) also makes a draft on the Releases
-# page with the exe: nobody sees it until it's published there by hand.
+# page with the installer: nobody sees it until it's published there by hand.
 # Before that it needs an update.txt from app/sign.ts, made on the PC that has the key.
 # Not on every push: Windows builds cost a private repo's free minutes double.
 name: Build
@@ -58,7 +58,10 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           cargo build --locked --release
           mkdir ../out
-          cp target/release/deadlock-tooltips.exe ../out/Deadlock-Tooltips.exe
+          # What people download, and what installed apps update themselves with.
+          MSYS2_ARG_CONV_EXCL='*' "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" /Q installer.iss
+          cp target/installer/Deadlock-Tooltips-Setup.exe ../out/
+          cp target/release/deadlock-tooltips.exe ../out/update.exe
           bun licenses.ts ../out/licenses.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

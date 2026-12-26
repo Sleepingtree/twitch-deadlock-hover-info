@@ -4,7 +4,7 @@
 
 use std::fmt;
 use std::io::Read;
-use std::path::Path;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use base64::Engine;
@@ -17,7 +17,8 @@ use sha2::{Digest, Sha256};
 const KEY: &str = "A/aRzDvRYxjm84IWzNzTYiaX74QBInArgjUTSdDuvzU=";
 /// Built into every app out there: keep the repo's name and the files' names.
 const RELEASES: &str = "https://github.com/Sleepingtree/twitch-deadlock-hover-info/releases";
-const EXE: &str = "Deadlock-Tooltips.exe";
+/// The app itself, not its installer.
+const EXE: &str = "update.exe";
 /// The app is about 6 MB.
 const LARGEST: u64 = 100_000_000;
 
@@ -52,6 +53,8 @@ pub struct Updates {
     http: Client,
     releases: String,
     key: String,
+    /// Where a new version waits to be put in place: beside the app.
+    pub file: PathBuf,
 }
 
 /// What a release's update.txt says, once its signature is right.
@@ -66,7 +69,8 @@ impl Updates {
     /// `releases`: where to look, if not on GitHub.
     pub fn new(releases: Option<String>) -> Result<Updates, String> {
         let http = Client::builder().timeout(Duration::from_secs(300)).build().map_err(|err| err.to_string())?;
-        Ok(Updates { http, releases: releases.unwrap_or_else(|| RELEASES.into()), key: KEY.into() })
+        let file = std::env::current_exe().map_err(|err| err.to_string())?.with_extension("update");
+        Ok(Updates { http, file, releases: releases.unwrap_or_else(|| RELEASES.into()), key: KEY.into() })
     }
 
     /// The newest release, if it's newer than this app.
@@ -77,13 +81,13 @@ impl Updates {
     }
 
     /// Puts it in `file`, if it's the one that was signed.
-    pub fn download(&self, update: &Update, file: &Path) -> Result<(), String> {
+    pub fn download(&self, update: &Update) -> Result<(), String> {
         let exe = self.get(&format!("download/v{}/{EXE}", update.version), LARGEST)?;
         let hash: String = Sha256::digest(&exe).iter().map(|byte| format!("{byte:02x}")).collect();
         if hash != update.hash {
             return Err("it isn't the one that was signed".into());
         }
-        std::fs::write(file, exe).map_err(|err| err.to_string())
+        std::fs::write(&self.file, exe).map_err(|err| err.to_string())
     }
 
     fn get(&self, path: &str, most: u64) -> Result<Vec<u8>, String> {
@@ -117,7 +121,10 @@ pub mod tests {
     /// Looks at this server, for what's signed with a key of the tests' own.
     pub fn updates(releases: String) -> Updates {
         let key = STANDARD.encode(SigningKey::from_bytes(&[7; 32]).verifying_key().as_bytes());
-        Updates { releases, key, ..Updates::new(None).unwrap() }
+        static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let file = temporary("update").folder.join(format!("{count}.update"));
+        Updates { releases, key, file, ..Updates::new(None).unwrap() }
     }
 
     pub fn signed(version: &str, exe: &str) -> String {
@@ -157,15 +164,16 @@ pub mod tests {
         let own = signed(&Version::own().to_string(), "exe");
         let answers = [(200, &*newer), (200, "the new exe"), (200, "something else"), (200, &*own), (404, "Not Found")];
         let (twitch, got) = crate::twitch::tests::fake(&answers);
-        let (updates, file) = (updates(twitch.address()), temporary("download").folder.join("app.update"));
+        let updates = updates(twitch.address());
+        let file = &updates.file;
         let update = updates.look().unwrap().unwrap();
-        updates.download(&update, &file).unwrap();
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "the new exe");
-        std::fs::remove_file(&file).unwrap();
-        assert!(updates.download(&update, &file).is_err() && !file.exists());
+        updates.download(&update).unwrap();
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "the new exe");
+        std::fs::remove_file(file).unwrap();
+        assert!(updates.download(&update).is_err() && !file.exists());
         assert_eq!(updates.look(), Ok(None));
         assert!(updates.look().is_err());
         let asked: Vec<String> = got.try_iter().map(|asked| asked.split(' ').nth(1).unwrap().into()).collect();
-        assert_eq!(asked[..2], ["/latest/download/update.txt", "/download/v999.0.0/Deadlock-Tooltips.exe"]);
+        assert_eq!(asked[..2], ["/latest/download/update.txt", "/download/v999.0.0/update.exe"]);
     }
 }

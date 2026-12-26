@@ -83,7 +83,7 @@
       $('updateText').textContent = s.testBuild ? 'Test build: remembered, but it only tells you.'
         : s.installs ? `Version ${s.newer} is ready: installs once this window is closed.`
         : 'Never while you’re playing or live.'
-      if (s.testBuild) $('startText').textContent = 'Test build: remembered, but Windows won’t start it.'
+      if (s.testBuild) $('startText').textContent = 'Test build: can’t be switched on.'
       $('version').textContent = `Version ${s.version}${s.testBuild ? ' (test build)' : ''}`
     }
     press('ready')

@@ -279,12 +279,11 @@ impl Service {
         self.looking = true;
         let (updates, to_self, by_itself, failed) =
             (self.updates.clone(), self.to_self.clone(), self.update_by_itself, self.failed_update);
-        let file = self.store.update();
         std::thread::spawn(move || {
             let ready = |update: Update| {
                 let wanted = by_itself && failed != Some(update.version);
                 // Without the download the streamer is still told about it.
-                (update.version, wanted && updates.download(&update, &file).is_ok())
+                (update.version, wanted && updates.download(&update).is_ok())
             };
             let looked = updates.look().map(|update| update.map(ready));
             to_self.send(Command::Looked(looked))
@@ -487,7 +486,7 @@ mod tests {
         service.update_at = Instant::now();
         service.update(false);
         looked(&mut service, &inbox);
-        assert_eq!(std::fs::read_to_string(service.store.update()).unwrap(), "exe");
+        assert_eq!(std::fs::read_to_string(&service.updates.file).unwrap(), "exe");
         // Went live meanwhile.
         service.update(false);
         assert_eq!(service.newer, Some(Newer::Ready { version, now: false }));
@@ -512,7 +511,7 @@ mod tests {
         service.obey(Command::UpdateFailed(version));
         service.update(false);
         looked(&mut service, &inbox);
-        assert!(service.newer == Some(Newer::Out(version)) && !service.store.update().exists());
+        assert!(service.newer == Some(Newer::Out(version)) && !service.updates.file.exists());
         // GitHub not answering is nobody's problem.
         service.update_at = Instant::now();
         service.update(false);

@@ -39,7 +39,9 @@ viewer's player.
   The window only opens by itself while Twitch isn't connected. `service.rs` decides when it sleeps (no game
   window, not live, paused); `ui.rs` + `settings.html` are the tray icon and window. Its settings and the encrypted
   login are in `%LOCALAPPDATA%\Deadlock Tooltips`.
-  Release builds also copy themselves there and start with Windows (`install.rs`): run one only to install it.
+  `installer.iss` (Inno Setup, for the user only) puts it in `%LOCALAPPDATA%\Programs`, asks about starting with Windows,
+  and the uninstaller also deletes the login. The app itself never copies itself anywhere, and only its switch touches the
+  startup entry: an unsigned exe that does those by itself gets quarantined by Windows Defender.
   `.cargo/config.toml` puts Microsoft's runtime in the exe; Cargo only reads it when run from `app/`.
   It updates itself (`update.rs`, `install.rs`): once a day it looks at the newest release's `update.txt`, and only
   installs an exe that this signs. Never during a game or a stream, nor with the window open; if the new version doesn't say
@@ -47,8 +49,8 @@ viewer's player.
   gitignored `.env`: never on GitHub, nor in the workflow. The addresses, the files' names and the key's public half
   are in every app out there: keep them.
 - A release: the new version in `app/Cargo.toml` (and `Cargo.lock`: `cargo check`), push it, then push its tag
-  (`v0.1.0`), which makes a draft. Download the draft's exe, `bun sign.ts <exe>` in `app/`, add the `update.txt` it
-  writes to the draft, publish. Without it nobody's app updates.
+  (`v0.1.0`), which makes a draft. Download the draft's `update.exe` (the app without its installer), `bun sign.ts
+  <update.exe>` in `app/`, add the `update.txt` it writes to the draft, publish. Without it nobody's app updates.
 - `.github/workflows/build.yml`: all the checks and the exe, on pull requests, by hand, and on a version tag, which
   also drafts a release. No secrets in it. Its Bun and Rust versions are pinned.
 - `extension/`: React + Bun, no Vite. Run `bun run …` here. Bun only, no npm.
