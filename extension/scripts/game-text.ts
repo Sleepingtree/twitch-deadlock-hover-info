@@ -1,7 +1,7 @@
 // Descriptions the API doesn't have, from the text files of an installed Deadlock (only read).
 import { readdir } from 'node:fs/promises'
 
-const GAME = process.env.DEADLOCK_DIR ?? 'E:/SteamLibrary/steamapps/common/Deadlock'
+const GAME = process.env.DEADLOCK_DIR ?? 'C:/Program Files (x86)/Steam/steamapps/common/Deadlock'
 const FOLDER = `${GAME}/game/citadel/resource/localization`
 
 /** Every English text by its key, or null when the game isn't there. */

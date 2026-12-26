@@ -1,4 +1,4 @@
-/** The stream app repeats the state every 10 seconds, so this long without one means it stopped. */
+/** The app repeats the state every 10 seconds, so this long without one means it stopped. */
 const STALE_MS = 35_000
 
 /** Shows each value until the next one, or null once none has come for too long. */

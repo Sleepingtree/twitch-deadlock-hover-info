@@ -21,7 +21,7 @@ const EXTENSION_ID: &str = "1oxri5kd12ukurifresx8dsg6ny7j0";
 const LOGIN_ID: &str = "ukmenfg3xjjn54cn0et1j0wi2o2xtz";
 /// Where Twitch sends the browser back to. Registered with Twitch as http://localhost:43917.
 const PORT: u16 = 43917;
-/// Where to get passes: the website, then its backup, which doesn't need the website's computer.
+/// Where to get passes: the website, then its backup, which works without the website.
 pub const SERVERS: [&str; 2] = ["https://sleepingtree.tv/tooltips/pass", "https://tooltips.sleepingtree.tv/pass"];
 /// How long the streamer has to approve it.
 const PATIENCE: Duration = Duration::from_secs(600);
@@ -72,7 +72,7 @@ impl Twitch {
     /// `server`: where to get passes, if not from the website.
     pub fn new(server: Option<String>) -> Result<Twitch, String> {
         if LOGIN_ID.is_empty() {
-            return Err("LOGIN_ID is still empty: register the app on dev.twitch.tv (PLAN.md)".into());
+            return Err("LOGIN_ID is still empty: register the app on dev.twitch.tv".into());
         }
         let http = Client::builder().timeout(Duration::from_secs(10)).build().map_err(|err| err.to_string())?;
         Ok(Twitch {

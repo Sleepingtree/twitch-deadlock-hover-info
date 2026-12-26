@@ -73,7 +73,7 @@ TOOLTIPS_OFFLINE=1 cargo run   # Git Bash; also works while you're not live
 ```
 
 A release build (`cargo run --release`) installs itself, like the download does.
-`CLAUDE.md` explains how it all works, and `PLAN.md` what's still to do.
+`CLAUDE.md` explains how it all works.
 
 ## Credits and license
 

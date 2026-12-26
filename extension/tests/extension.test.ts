@@ -87,7 +87,7 @@ test('messages wait for the video and stay in order', async () => {
   expect(shown).toEqual([1, 2])
 })
 
-test('the zones go when the stream app stops sending, not while it repeats itself', async () => {
+test('the zones go when the app stops sending, not while it repeats itself', async () => {
   const shown: (number | null)[] = []
   const fade = fading<number>((n) => shown.push(n), 100)
   for (const n of [1, 1, 1]) {
