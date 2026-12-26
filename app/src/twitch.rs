@@ -321,6 +321,12 @@ pub mod tests {
         (twitch, got)
     }
 
+    impl Twitch {
+        pub fn address(&self) -> String {
+            self.id.clone()
+        }
+    }
+
     const LOGIN: &str = r#"{"access_token":"access1","refresh_token":"refresh1","expires_in":14000}"#;
 
     pub fn login() -> Login {

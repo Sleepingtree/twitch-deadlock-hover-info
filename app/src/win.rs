@@ -1,6 +1,6 @@
 //! The bits of Windows that have no crate here.
 
-use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, GetLastError, LocalFree};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, GetLastError, HANDLE, LocalFree};
 use windows_sys::Win32::Security::Cryptography::{
     CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
 };
@@ -21,20 +21,29 @@ pub fn window_open(title: &str) -> bool {
 }
 
 /// False if another copy of the app is running, also after a moment: one that has just moved to its
-/// folder starts while the download is still ending. Held until the app ends.
-pub fn only_copy(name: &str) -> bool {
+/// folder starts while the download is still ending.
+pub fn only_copy(name: &str) -> Option<OnlyCopy> {
     let name = wide(&format!("Local\\{name}"));
     for _ in 0..15 {
         let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
         let taken = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
         if !handle.is_null() && !taken {
-            return true;
+            return Some(OnlyCopy(handle));
         }
         // Or this one would keep it taken.
         unsafe { CloseHandle(handle) };
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
-    false
+    None
+}
+
+/// No other copy starts while this exists.
+pub struct OnlyCopy(HANDLE);
+
+impl Drop for OnlyCopy {
+    fn drop(&mut self) {
+        unsafe { CloseHandle(self.0) };
+    }
 }
 
 pub fn message_box(title: &str, text: &str) {

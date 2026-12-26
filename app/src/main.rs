@@ -9,9 +9,12 @@ mod service;
 mod store;
 mod twitch;
 mod ui;
+mod update;
 mod win;
 
 const NAME: &str = "Deadlock Tooltips";
+/// A build from this repo isn't where Windows should start the app from, nor one to update.
+const TEST_BUILD: bool = cfg!(debug_assertions);
 
 fn main() {
     if let Err(why) = ui::run() {

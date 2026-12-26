@@ -10,7 +10,8 @@ use deadlock_detector::{EVENT_SLOTS, SLOTS, State};
 use crate::reader::{Hero, Reader};
 use crate::store::Store;
 use crate::twitch::{Login, Pass, Refused, Twitch};
-use crate::win;
+use crate::update::{Update, Updates, Version};
+use crate::{TEST_BUILD, win};
 
 /// The game's own window, also in custom games. Not Hyperline's app, which is always open.
 const GAME_WINDOW: &str = "Deadlock";
@@ -25,6 +26,11 @@ const REPEAT: Duration = Duration::from_secs(10);
 const LIVE_EVERY: Duration = Duration::from_secs(60);
 /// After something went wrong.
 const RETRY: Duration = Duration::from_secs(15);
+/// Between looks for a new version, when the last one worked and when it didn't.
+const UPDATES_EVERY: Duration = Duration::from_secs(24 * 3600);
+const UPDATES_RETRY: Duration = Duration::from_secs(3600);
+/// Between asking whether the stream is over, with an update waiting for it.
+const STREAM_OVER: Duration = Duration::from_secs(600);
 
 pub enum Command {
     Connect,
@@ -32,6 +38,22 @@ pub enum Command {
     Pause(bool),
     /// From the thread that waits for the streamer to approve the login.
     LoggedIn(Result<Login, String>),
+    UpdateByItself(bool),
+    /// From the thread that looks for a new version: which, and whether it's downloaded.
+    Looked(Result<Option<(Version, bool)>, String>),
+    /// It couldn't be installed.
+    UpdateFailed(Version),
+    /// Ends the service.
+    Stop,
+}
+
+/// A version newer than this one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Newer {
+    /// The streamer has to get it.
+    Out(Version),
+    /// Downloaded and checked. `now`: nobody is playing or streaming, so it can be installed.
+    Ready { version: Version, now: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +77,7 @@ pub struct Status {
     pub paused: bool,
     /// Whose skills viewers can hover now.
     pub hero: Option<Hero>,
+    pub newer: Option<Newer>,
 }
 
 pub struct Service {
@@ -78,14 +101,24 @@ pub struct Service {
     problem: Option<String>,
     /// Nothing is sent before this.
     not_before: Instant,
+    updates: Arc<Updates>,
+    update_by_itself: bool,
+    /// Didn't start before.
+    failed_update: Option<Version>,
+    newer: Option<Newer>,
+    /// When to do the next thing about updates.
+    update_at: Instant,
+    /// The thread for it is running.
+    looking: bool,
 }
 
 impl Service {
-    pub fn new(twitch: Twitch, store: Store, to_self: Sender<Command>) -> Service {
+    pub fn new(twitch: Twitch, updates: Updates, store: Store, to_self: Sender<Command>) -> Service {
+        let settings = store.settings();
         Service {
             twitch: Arc::new(twitch),
             login: store.login(),
-            paused: store.settings().paused,
+            paused: settings.paused,
             offline_too: std::env::var_os("TOOLTIPS_OFFLINE").is_some(),
             store,
             to_self,
@@ -97,6 +130,14 @@ impl Service {
             sent: None,
             problem: None,
             not_before: Instant::now(),
+            updates: Arc::new(updates),
+            // A build from this repo isn't an installed app.
+            update_by_itself: settings.update_by_itself && !TEST_BUILD,
+            failed_update: settings.failed_update.as_deref().and_then(Version::parse),
+            newer: None,
+            // Not while Windows is still starting everything.
+            update_at: Instant::now() + LIVE_EVERY,
+            looking: false,
         }
     }
 
@@ -104,15 +145,18 @@ impl Service {
     pub fn run(mut self, commands: Receiver<Command>, report: impl Fn(Status)) {
         let mut told = None;
         loop {
-            let what = self.step(win::window_open(GAME_WINDOW));
+            let game = win::window_open(GAME_WINDOW);
+            let what = self.step(game);
+            self.update(game);
             let account = self.login.as_ref().map(|login| login.account.clone());
             let hero = self.shown().cloned();
-            let status = Status { what, account, problem: self.problem.clone(), paused: self.paused, hero };
+            let status = Status { what, account, problem: self.problem.clone(), paused: self.paused, hero, newer: self.newer };
             if told.as_ref() != Some(&status) {
                 report(status.clone());
                 told = Some(status);
             }
             match commands.recv_timeout(if self.reader.is_some() { TICK } else { ASLEEP }) {
+                Ok(Command::Stop) => return self.stop(),
                 Ok(command) => self.obey(command),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -215,6 +259,54 @@ impl Service {
         }
     }
 
+    /// Looks for a new version now and then, and says when it can be installed. Never during a game or
+    /// a stream, also one of another game.
+    fn update(&mut self, game: bool) {
+        if game && let Some(Newer::Ready { now, .. }) = &mut self.newer {
+            *now = false;
+        }
+        if game || self.looking || self.connecting.is_some() || Instant::now() < self.update_at {
+            return;
+        }
+        let over = self.stream_over();
+        if let Some(Newer::Ready { now, .. }) = &mut self.newer {
+            *now = over;
+        }
+        if !over || matches!(self.newer, Some(Newer::Ready { .. })) {
+            self.update_at = Instant::now() + STREAM_OVER;
+            return;
+        }
+        self.looking = true;
+        let (updates, to_self, by_itself, failed) =
+            (self.updates.clone(), self.to_self.clone(), self.update_by_itself, self.failed_update);
+        let file = self.store.update();
+        std::thread::spawn(move || {
+            let ready = |update: Update| {
+                let wanted = by_itself && failed != Some(update.version);
+                // Without the download the streamer is still told about it.
+                (update.version, wanted && updates.download(&update, &file).is_ok())
+            };
+            let looked = updates.look().map(|update| update.map(ready));
+            to_self.send(Command::Looked(looked))
+        });
+    }
+
+    fn stream_over(&mut self) -> bool {
+        if self.offline_too || self.login.is_none() {
+            return true;
+        }
+        // An app that only sleeps also keeps its login this way: Twitch drops one that isn't used for a month.
+        match self.ask(Twitch::live) {
+            Ok(live) => !live,
+            Err(why) => {
+                if self.login.is_none() {
+                    self.problem = Some(why);
+                }
+                false
+            }
+        }
+    }
+
     fn send(&mut self, state: State) {
         let now = Instant::now();
         if now < self.not_before || !due(self.sent.as_ref(), &state, now) {
@@ -267,6 +359,35 @@ impl Service {
                 self.problem = None;
             }
             Command::Pause(paused) => self.paused = paused,
+            Command::UpdateByItself(on) => {
+                self.update_by_itself = on && !TEST_BUILD;
+                (self.newer, self.update_at) = (None, Instant::now());
+            }
+            Command::Looked(looked) => {
+                self.looking = false;
+                let now = Instant::now();
+                let failed = match &looked {
+                    Ok(Some((version, false))) => self.update_by_itself && self.failed_update != Some(*version),
+                    looked => looked.is_err(),
+                };
+                let again = if failed { UPDATES_RETRY } else { UPDATES_EVERY };
+                self.update_at = now + again;
+                match looked {
+                    Ok(Some((version, true))) if self.update_by_itself => {
+                        self.newer = Some(Newer::Ready { version, now: false });
+                        self.update_at = now;
+                    }
+                    Ok(newer) => self.newer = newer.map(|(version, _)| Newer::Out(version)),
+                    // Nobody has to know: it's tried again.
+                    Err(_) => {}
+                }
+            }
+            Command::UpdateFailed(version) => {
+                self.failed_update = Some(version);
+                self.newer = Some(Newer::Out(version));
+            }
+            // `run` does it.
+            Command::Stop => {}
             Command::LoggedIn(login) => {
                 self.connecting = None;
                 self.problem = match login {
@@ -325,7 +446,7 @@ mod tests {
         let (twitch, got) = fake(answers);
         let store = temporary(name);
         store.save_login(Some(&login())).unwrap();
-        (Service::new(twitch, store, std::sync::mpsc::channel().0), got)
+        (Service::new(twitch, Updates::new(None).unwrap(), store, std::sync::mpsc::channel().0), got)
     }
 
     fn playing() -> State {
@@ -335,6 +456,69 @@ mod tests {
     const LIVE: &str = r#"{"data":[{"type":"live"}]}"#;
     const OFFLINE: &str = r#"{"data":[]}"#;
     const PASS: &str = r#"{"channel":"42","pass":"signed","expires_at":99999999999}"#;
+
+    /// One that looks for updates at the same fake server as for Twitch, and does so now.
+    fn updating(name: &str, answers: &[(u16, &str)]) -> (Service, Receiver<Command>, Receiver<String>) {
+        let (twitch, got) = fake(answers);
+        let updates = crate::update::tests::updates(twitch.address());
+        let store = temporary(name);
+        store.save_login(Some(&login())).unwrap();
+        let (to_self, inbox) = std::sync::mpsc::channel();
+        let mut service = Service::new(twitch, updates, store, to_self);
+        (service.update_by_itself, service.update_at) = (true, Instant::now());
+        (service, inbox, got)
+    }
+
+    fn looked(service: &mut Service, inbox: &Receiver<Command>) {
+        service.obey(inbox.recv_timeout(Duration::from_secs(5)).unwrap());
+    }
+
+    #[test]
+    fn updates_only_between_games_and_streams() {
+        let newer = crate::update::tests::signed("999.0.0", "exe");
+        let answers = [(200, LIVE), (200, OFFLINE), (200, &*newer), (200, "exe"), (200, LIVE), (200, OFFLINE)];
+        let (mut service, inbox, got) = updating("updates", &answers);
+        let version = Version::parse("999.0.0").unwrap();
+        // Doesn't even look during a game, or a stream of another one.
+        service.update(true);
+        assert!(got.try_recv().is_err());
+        service.update(false);
+        assert!(!service.looking && service.update_at > Instant::now());
+        service.update_at = Instant::now();
+        service.update(false);
+        looked(&mut service, &inbox);
+        assert_eq!(std::fs::read_to_string(service.store.update()).unwrap(), "exe");
+        // Went live meanwhile.
+        service.update(false);
+        assert_eq!(service.newer, Some(Newer::Ready { version, now: false }));
+        service.update_at = Instant::now();
+        service.update(false);
+        assert_eq!(service.newer, Some(Newer::Ready { version, now: true }));
+        service.update(true);
+        assert_eq!(service.newer, Some(Newer::Ready { version, now: false }));
+    }
+
+    #[test]
+    fn only_tells_about_updates_it_may_not_or_could_not_install() {
+        let newer = crate::update::tests::signed("999.0.0", "exe");
+        let version = Version::parse("999.0.0").unwrap();
+        let (mut service, inbox, _got) = updating("tells", &[(200, &*newer), (200, &*newer), (404, "")]);
+        service.offline_too = true;
+        service.update_by_itself = false;
+        service.update(false);
+        looked(&mut service, &inbox);
+        assert_eq!(service.newer, Some(Newer::Out(version)));
+        (service.update_by_itself, service.update_at) = (true, Instant::now());
+        service.obey(Command::UpdateFailed(version));
+        service.update(false);
+        looked(&mut service, &inbox);
+        assert!(service.newer == Some(Newer::Out(version)) && !service.store.update().exists());
+        // GitHub not answering is nobody's problem.
+        service.update_at = Instant::now();
+        service.update(false);
+        looked(&mut service, &inbox);
+        assert!(service.newer == Some(Newer::Out(version)) && service.problem.is_none() && !service.looking);
+    }
 
     #[test]
     fn sleeps_without_asking_anyone_until_there_is_a_game() {
@@ -374,7 +558,7 @@ mod tests {
     fn the_website_and_its_backup_give_a_pass_twitch_takes() {
         for server in crate::twitch::SERVERS {
             let (twitch, store) = (Twitch::new(Some(server.into())).unwrap(), Store::open().unwrap());
-            let mut service = Service::new(twitch, store, std::sync::mpsc::channel().0);
+            let mut service = Service::new(twitch, Updates::new(None).unwrap(), store, std::sync::mpsc::channel().0);
             service.try_to_send(&nothing()).unwrap();
             assert!(service.pass.is_some(), "{server}");
         }
@@ -385,7 +569,7 @@ mod tests {
         let store = temporary("restart");
         store.save_settings(&crate::store::Settings { paused: true, ..Default::default() }).unwrap();
         store.save_login(Some(&login())).unwrap();
-        let mut service = Service::new(fake(&[]).0, store, std::sync::mpsc::channel().0);
+        let mut service = Service::new(fake(&[]).0, Updates::new(None).unwrap(), store, std::sync::mpsc::channel().0);
         assert_eq!(service.step(true), What::Paused);
     }
 

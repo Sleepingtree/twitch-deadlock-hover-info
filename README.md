@@ -22,6 +22,9 @@ app that sees which hero and items you have.
 
 Click its icon to pause it, disconnect Twitch or stop it from starting with Windows.
 
+It updates itself, for example when a game patch changes the icons, but never while you're playing or live. You can
+switch that off in its window. It only installs versions signed with a key that isn't kept on GitHub.
+
 So far it has only been tried on Windows 11 with the game at 2560x1440. Screens that aren't 16:9 don't work yet.
 
 ### Is it safe to use with the game?
@@ -36,6 +39,7 @@ game's. It never opens or changes the game, never sends it any input, and never 
 - **To sleepingtree.tv, about once an hour while you play live:** your Twitch login, to get a pass that lets the
   app message your own channel's viewers. Neither is stored there. See the
   [privacy policy](https://sleepingtree.tv/privacy).
+- **To GitHub, about once a day:** a look at whether there's a newer version of the app.
 
 Your login is kept encrypted on your PC.
 

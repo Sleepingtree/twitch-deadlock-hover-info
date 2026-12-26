@@ -13,11 +13,14 @@ use crate::{NAME, win};
 pub struct Settings {
     pub start_with_windows: bool,
     pub paused: bool,
+    pub update_by_itself: bool,
+    /// A version that didn't start: not tried again.
+    pub failed_update: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { start_with_windows: true, paused: false }
+        Settings { start_with_windows: true, paused: false, update_by_itself: true, failed_update: None }
     }
 }
 
@@ -42,6 +45,11 @@ impl Store {
     pub fn save_settings(&self, settings: &Settings) -> Result<(), String> {
         let text = serde_json::to_vec_pretty(settings).map_err(|err| err.to_string())?;
         std::fs::write(self.folder.join("settings.json"), text).map_err(|err| format!("settings not saved: {err}"))
+    }
+
+    /// Where a new version of the app waits to be installed.
+    pub fn update(&self) -> PathBuf {
+        self.folder.join(format!("{NAME}.update"))
     }
 
     pub fn login(&self) -> Option<Login> {

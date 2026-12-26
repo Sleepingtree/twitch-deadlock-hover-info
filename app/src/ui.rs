@@ -16,10 +16,11 @@ use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use wry::{WebContext, WebView, WebViewBuilder};
 
 use crate::reader::Hero;
-use crate::service::{Command, Service, Status, What};
+use crate::service::{Command, Newer, Service, Status, What};
 use crate::store::{Settings, Store};
 use crate::twitch::Twitch;
-use crate::{NAME, install, win};
+use crate::update::{self, Updates};
+use crate::{NAME, TEST_BUILD, install, win};
 
 const PAGE: &str = include_str!("settings.html");
 
@@ -33,9 +34,10 @@ enum Happened {
 }
 
 pub fn run() -> Result<(), String> {
-    if !win::only_copy(NAME) {
+    let Some(only) = win::only_copy(NAME) else {
         return Err(format!("{NAME} is already running: its icon is next to the clock. For a new version, quit that one first."));
-    }
+    };
+    let mut only = Some(only);
     let store = Store::open()?;
     if !TEST_BUILD && install::move_in(&store.folder, NAME)? {
         return Ok(());
@@ -43,28 +45,35 @@ pub fn run() -> Result<(), String> {
     let mut settings = store.settings();
     let mut problem = apply(&settings).err();
     let twitch = Twitch::new(std::env::var("TOOLTIPS_SERVER").ok())?;
+    let updates = Updates::new(std::env::var("TOOLTIPS_RELEASES").ok())?;
+    let app = std::env::current_exe().map_err(|err| err.to_string())?;
+    let mut updated = std::env::args().any(|arg| arg == install::UPDATED);
+    if !updated {
+        install::tidy(&app);
+    }
 
     let events = EventLoopBuilder::<Happened>::with_user_event().build();
     let (commands, inbox) = channel();
-    let service = Service::new(twitch, store.clone(), commands.clone());
+    let service = Service::new(twitch, updates, store.clone(), commands.clone());
     let proxy = events.create_proxy();
-    std::thread::spawn(move || {
+    let mut service = Some(std::thread::spawn(move || {
         service.run(inbox, move |status| {
             let _ = proxy.send_event(Happened::Status(status));
         });
-    });
+    }));
 
     let text = |err: &dyn std::fmt::Display| err.to_string();
     let line = MenuItem::new("Starting…", false, None);
     let open = MenuItem::new("Settings", true, None);
     let pause = CheckMenuItem::new("Pause", true, false, None);
     let quit = MenuItem::new("Quit", true, None);
+    let newer = MenuItem::new("", true, None);
     let menu = Menu::new();
     menu.append_items(&[&line, &PredefinedMenuItem::separator(), &open, &pause, &PredefinedMenuItem::separator(), &quit])
         .map_err(|err| text(&err))?;
     let (rgba, width, height) = picture(include_bytes!("../../store/taskbar.png"))?;
     let icon = tray_icon::Icon::from_rgba(rgba, width, height).map_err(|err| text(&err))?;
-    let tray = TrayIconBuilder::new().with_tooltip(NAME).with_icon(icon).with_menu(Box::new(menu));
+    let tray = TrayIconBuilder::new().with_tooltip(NAME).with_icon(icon).with_menu(Box::new(menu.clone()));
     let mut tray = Some(tray.with_menu_on_left_click(false).build().map_err(|err| text(&err))?);
     let proxy = events.create_proxy();
     MenuEvent::set_event_handler(Some(Arc::new(move |event| {
@@ -80,7 +89,7 @@ pub fn run() -> Result<(), String> {
     let mut status = None;
     let proxy = events.create_proxy();
     let mut window = None;
-    if opens_by_itself(&store) {
+    if opens_by_itself(&store, updated) {
         window = Some(SettingsWindow::open(&events, &store, proxy.clone())?);
     }
     events.run(move |event, target, flow| {
@@ -97,7 +106,21 @@ pub fn run() -> Result<(), String> {
                     settings.paused = new.paused;
                     problem = store.save_settings(&settings).err();
                 }
+                match new.newer {
+                    Some(Newer::Out(version)) => {
+                        newer.set_text(format!("Get version {version}"));
+                        // Only the first time: it's in there once.
+                        if status.as_ref().is_none_or(|old: &Status| !matches!(old.newer, Some(Newer::Out(_)))) {
+                            let _ = menu.insert(&newer, 2);
+                        }
+                    }
+                    _ => _ = menu.remove(&newer),
+                }
                 status = Some(new);
+                // The version from before is waiting for this.
+                if std::mem::take(&mut updated) {
+                    install::started(&app);
+                }
             }
             Event::UserEvent(Happened::Menu(event)) if event.id == *quit.id() => {
                 // Or a dead icon stays until the mouse passes over it.
@@ -109,12 +132,19 @@ pub fn run() -> Result<(), String> {
             Event::UserEvent(Happened::Menu(event)) if event.id == *pause.id() => {
                 let _ = commands.send(Command::Pause(pause.is_checked()));
             }
+            Event::UserEvent(Happened::Menu(event)) if event.id == *newer.id() => problem = win::open(&update::page()).err(),
             Event::UserEvent(Happened::Menu(event)) => wanted = event.id == *open.id(),
             Event::UserEvent(Happened::Clicked) => wanted = true,
             Event::UserEvent(Happened::Button(name)) => {
                 if let Some(on) = start_with_windows(&name) {
                     settings.start_with_windows = on;
                     problem = store.save_settings(&settings).and_then(|()| apply(&settings)).err();
+                } else if let Some(on) = update_by_itself(&name) {
+                    settings.update_by_itself = on;
+                    problem = store.save_settings(&settings).err();
+                    let _ = commands.send(Command::UpdateByItself(on));
+                } else if name == "get update" {
+                    problem = win::open(&update::page()).err();
                 } else {
                     press(&name, &commands);
                 }
@@ -134,20 +164,37 @@ pub fn run() -> Result<(), String> {
         if let (Some(window), Some(status)) = (&window, &status) {
             window.show(status, &settings, problem.as_deref());
         }
+        // Not under someone's hands: with the window open it waits until that closes.
+        if let (None, Some(Newer::Ready { version, now: true })) = (&window, status.as_ref().and_then(|status| status.newer)) {
+            if install::swap(&app, &store.update()).is_err() {
+                let _ = commands.send(Command::UpdateFailed(version));
+                return;
+            }
+            // Everything ends before the new version starts: it needs the login and the icon's place.
+            let _ = commands.send(Command::Stop);
+            let _ = service.take().map(|service| service.join());
+            tray.take();
+            only.take();
+            if !install::starts(&app, version) {
+                settings.failed_update = Some(version.to_string());
+                let _ = store.save_settings(&settings);
+                if let Err(why) = install::back(&app) {
+                    win::message_box(NAME, &format!("An update went wrong. Download the app again to repair it: {why}"));
+                }
+            }
+            *flow = ControlFlow::Exit;
+        }
     })
 }
 
 /// Whether the window opens when the app starts: only when the streamer has to connect. Otherwise
-/// it's in the tray. Never later on either: that could be over the game.
-fn opens_by_itself(store: &Store) -> bool {
-    store.login().is_none()
+/// it's in the tray. Never later on either, nor after an update: that could be over the game.
+fn opens_by_itself(store: &Store, updated: bool) -> bool {
+    store.login().is_none() && !updated
 }
 
 /// The heroes' pictures (PNG), by id. From build.rs.
 const PORTRAITS: &[(u32, &[u8])] = include!(concat!(env!("OUT_DIR"), "/heroes.rs"));
-
-/// A build from this repo isn't where Windows should start the app from.
-const TEST_BUILD: bool = cfg!(debug_assertions);
 
 fn apply(settings: &Settings) -> Result<(), String> {
     if TEST_BUILD {
@@ -163,6 +210,14 @@ fn start_with_windows(button: &str) -> Option<bool> {
     match button {
         "start with windows" => Some(true),
         "don't start with windows" => Some(false),
+        _ => None,
+    }
+}
+
+fn update_by_itself(button: &str) -> Option<bool> {
+    match button {
+        "update by itself" => Some(true),
+        "don't update by itself" => Some(false),
         _ => None,
     }
 }
@@ -229,7 +284,7 @@ impl SettingsWindow {
         let window = WindowBuilder::new()
             .with_title(NAME)
             .with_window_icon(tao::window::Icon::from_rgba(rgba, width, height).ok())
-            .with_inner_size(LogicalSize::new(440.0, 430.0))
+            .with_inner_size(LogicalSize::new(440.0, 500.0))
             .with_resizable(false)
             .with_maximizable(false)
             .build(target)
@@ -259,6 +314,12 @@ impl SettingsWindow {
             "paused": status.paused,
             "problem": problem.or(status.problem.as_deref()),
             "startWithWindows": settings.start_with_windows,
+            "updateByItself": settings.update_by_itself,
+            "newer": match status.newer {
+                Some(Newer::Out(version) | Newer::Ready { version, .. }) => Some(version.to_string()),
+                None => None,
+            },
+            "installs": matches!(status.newer, Some(Newer::Ready { .. })),
             "version": env!("CARGO_PKG_VERSION"),
             "testBuild": TEST_BUILD,
         });
@@ -273,14 +334,15 @@ mod tests {
     #[test]
     fn the_window_only_opens_by_itself_to_connect() {
         let store = crate::store::temporary("window");
-        assert!(opens_by_itself(&store));
+        assert!(opens_by_itself(&store, false));
+        assert!(!opens_by_itself(&store, true));
         store.save_login(Some(&crate::twitch::tests::login())).unwrap();
-        assert!(!opens_by_itself(&store));
+        assert!(!opens_by_itself(&store, false));
     }
 
     #[test]
     fn says_when_no_hero_is_detected() {
-        let status = Status { what: What::Sending, account: None, problem: None, paused: false, hero: None };
+        let status = Status { what: What::Sending, account: None, problem: None, paused: false, hero: None, newer: None };
         assert_eq!(title(&status), "On, no hero detected");
         let hero = Some(Hero { id: 15, name: "Bebop".into() });
         assert_eq!(title(&Status { hero, ..status.clone() }), "Showing Bebop's skills");
@@ -308,10 +370,11 @@ mod tests {
     fn the_pages_buttons_all_do_something() {
         let (commands, inbox) = channel();
         let names = PAGE.split("press('").skip(1).map(|rest| rest.split('\'').next().unwrap());
-        for name in names.filter(|name| *name != "ready") {
+        for name in names.filter(|name| !["ready", "get update"].contains(name)) {
             press(name, &commands);
-            assert!(inbox.try_recv().is_ok() || start_with_windows(name).is_some(), "{name}");
+            assert!(inbox.try_recv().is_ok() || start_with_windows(name).is_some() || update_by_itself(name).is_some(), "{name}");
         }
         assert!(start_with_windows("don't start with windows") == Some(false) && PAGE.contains("don't start with windows"));
+        assert!(update_by_itself("don't update by itself") == Some(false) && PAGE.contains("don't update by itself"));
     }
 }

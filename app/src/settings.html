@@ -26,7 +26,8 @@
   input:checked { background: #2fae86; }
   input:checked::before { left: 21px; }
   :focus-visible { outline: 2px solid #5fdcae; outline-offset: 2px; }
-  footer { position: fixed; left: 24px; bottom: 16px; font-size: 12px; color: #7c7c88; }
+  footer { position: fixed; left: 24px; right: 24px; bottom: 16px; display: flex; justify-content: space-between; font-size: 12px; color: #8b8b97; }
+  button.link, button.link:hover { padding: 0; background: none; color: #5fdcae; font-weight: 400; text-decoration: underline; }
   [hidden] { display: none !important; }
 </style>
 <body>
@@ -48,7 +49,11 @@
     <span><b>Start with Windows</b><p id="startText">Stays next to the clock, without this window.</p></span>
     <input id="start" type="checkbox" onchange="this.checked ? press('start with windows') : press(&quot;don't start with windows&quot;)">
   </label>
-  <footer id="version"></footer>
+  <label class="row">
+    <span><b>Update automatically</b><p id="updateText">Never while you’re playing or live.</p></span>
+    <input id="update" type="checkbox" onchange="this.checked ? press('update by itself') : press(&quot;don't update by itself&quot;)">
+  </label>
+  <footer><span id="version"></span><button id="newer" class="link" onclick="press('get update')" hidden></button></footer>
   <script>
     const $ = (id) => document.getElementById(id)
     const press = (name) => window.ipc.postMessage(name)
@@ -72,6 +77,12 @@
       $('disconnect').hidden = !s.account
       $('sending').checked = !s.paused
       $('start').checked = s.startWithWindows
+      $('update').checked = s.updateByItself
+      $('newer').hidden = !s.newer || s.installs
+      $('newer').textContent = `Get version ${s.newer}`
+      $('updateText').textContent = s.testBuild ? 'Test build: remembered, but it only tells you.'
+        : s.installs ? `Version ${s.newer} is ready: installs once this window is closed.`
+        : 'Never while you’re playing or live.'
       if (s.testBuild) $('startText').textContent = 'Test build: remembered, but Windows won’t start it.'
       $('version').textContent = `Version ${s.version}${s.testBuild ? ' (test build)' : ''}`
     }

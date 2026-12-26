@@ -41,6 +41,14 @@ viewer's player.
   login are in `%LOCALAPPDATA%\Deadlock Tooltips`.
   Release builds also copy themselves there and start with Windows (`install.rs`): run one only to install it.
   `.cargo/config.toml` puts Microsoft's runtime in the exe; Cargo only reads it when run from `app/`.
+  It updates itself (`update.rs`, `install.rs`): once a day it looks at the newest release's `update.txt`, and only
+  installs an exe that this signs. Never during a game or a stream, nor with the window open; if the new version doesn't say
+  that it started, the old one goes back. Test builds only tell. The key is `UPDATE_SIGNING_KEY` in the
+  gitignored `.env`: never on GitHub, nor in the workflow. The addresses, the files' names and the key's public half
+  are in every app out there: keep them.
+- A release: the new version in `app/Cargo.toml` (and `Cargo.lock`: `cargo check`), push it, then push its tag
+  (`v0.1.0`), which makes a draft. Download the draft's exe, `bun sign.ts <exe>` in `app/`, add the `update.txt` it
+  writes to the draft, publish. Without it nobody's app updates.
 - `.github/workflows/build.yml`: all the checks and the exe, on pull requests, by hand, and on a version tag, which
   also drafts a release. No secrets in it. Its Bun and Rust versions are pinned.
 - `extension/`: React + Bun, no Vite. Run `bun run …` here. Bun only, no npm.

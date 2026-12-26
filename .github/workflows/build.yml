@@ -1,5 +1,6 @@
 # Checks everything and builds the app. A version tag (v0.1.0) also makes a draft on the Releases
 # page with the exe: nobody sees it until it's published there by hand.
+# Before that it needs an update.txt from app/sign.ts, made on the PC that has the key.
 # Not on every push: Windows builds cost a private repo's free minutes double.
 name: Build
 on:
