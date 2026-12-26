@@ -4,6 +4,7 @@ import type { Snapshot } from '../src/data.ts'
 import { delayed, fading } from '../src/delay.ts'
 import { stateAt } from '../src/dev/timeline.ts'
 import { fillIn, parseTexts } from '../scripts/game-text.ts'
+import { iconsOf } from '../scripts/icons.ts'
 import { eventBox, itemBox, videoBox } from '../src/hud.ts'
 import { toRuns } from '../src/richText.ts'
 import { parseState } from '../src/state.ts'
@@ -116,4 +117,24 @@ test('every skill says what it does, in both of Silver\'s forms', () => {
 test("the game's own texts are read and filled in", () => {
   const texts = parseTexts(`"lang"\n{\n\t"a_desc""Deal <b class=\\"x\\">{s:Hit}</b> {g:citadel_inline_attribute:'Heal'}"\n\t"InlineAttribute_Heal"\t"heal"\n}`)
   expect(fillIn(texts.get('a_desc')!, texts, () => '5')).toBe('Deal <b class="x">5</b> heal')
+})
+
+test('finds the picture of everything in the snapshot, both forms included', () => {
+  const ability = { id: 2, name: 'Bite', text: [], stats: [], upgrades: [] }
+  const other = { ...ability, id: 3, name: 'Wolf bite' }
+  const item = { id: 1, name: 'Boots', slot: 'vitality' as const, tier: 1, cost: 800, active: false, sections: [] }
+  const small: Snapshot = {
+    fetchedAt: '',
+    items: [item],
+    heroes: [{ id: 9, name: 'Silver', abilities: [{ ...ability, alternate: other }] }],
+  }
+  const raw = [{ id: 1, shop_image: 'a' }, { id: 2, image: 'b' }, { id: 3, image: 'c' }]
+  const heroes = [{ id: 9, images: { icon_image_small: 'd' } }]
+  expect(iconsOf(small, raw, heroes)).toEqual([
+    { url: 'a', file: 'icons/items/1.png' },
+    { url: 'b', file: 'icons/abilities/2.png' },
+    { url: 'c', file: 'icons/abilities/3.png' },
+    { url: 'd', file: 'heroes/9.png' },
+  ])
+  expect(() => iconsOf(small, raw.slice(1), heroes)).toThrow('Boots')
 })

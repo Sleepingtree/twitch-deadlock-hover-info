@@ -1,0 +1,85 @@
+# Checks everything and builds the app. A version tag (v0.1.0) also makes a draft on the Releases
+# page with the exe: nobody sees it until it's published there by hand.
+# Not on every push: Windows builds cost a private repo's free minutes double.
+name: Build
+on:
+  pull_request:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Pinned to exact commits, so nobody can change what runs here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy
+          rustup default 1.100.1
+      - name: The tag is the app's version
+        if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" app/Cargo.toml
+      - name: Extension
+        working-directory: extension
+        run: |
+          bun install --frozen-lockfile
+          bun run fetch:icons
+          bun run lint
+          bun test
+          bun run build
+      - name: Detector
+        working-directory: detector
+        run: |
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: App
+        working-directory: app
+        run: |
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo build --locked --release
+          mkdir ../out
+          cp target/release/deadlock-tooltips.exe ../out/Deadlock-Tooltips.exe
+          bun licenses.ts ../out/licenses.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  # By itself: only this one may write to the repo, and it runs none of its code.
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app
+          path: out
+      - run: gh release create "$GITHUB_REF_NAME" out/* --draft --verify-tag --generate-notes --title "Deadlock Tooltips ${GITHUB_REF_NAME#v}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

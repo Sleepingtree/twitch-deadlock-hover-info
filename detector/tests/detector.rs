@@ -1,4 +1,4 @@
-//! Needs the icons: `bun run fetch:data` in extension/.
+//! Needs the icons: `bun run fetch:icons` in extension/.
 use deadlock_detector::{Bar, Detector, EVENT_SLOTS, Frame, Guess, Layout, Reading, SLOTS, Skills, Slot, State, Tracker};
 use std::path::Path;
 

@@ -13,7 +13,7 @@ fn main() {
     let mut heroes: Vec<_> = files.filter_map(|path| Some((path.file_stem()?.to_str()?.parse::<u32>().ok()?, path))).collect();
     heroes.sort();
     if heroes.is_empty() {
-        println!("cargo::warning=no hero pictures: `bun run fetch:data` in extension/ gets them");
+        println!("cargo::warning=no hero pictures: `bun run fetch:icons` in extension/ gets them");
     }
     for (id, path) in heroes {
         writeln!(list, "    ({id}, include_bytes!({:?})),", path.display().to_string()).unwrap();

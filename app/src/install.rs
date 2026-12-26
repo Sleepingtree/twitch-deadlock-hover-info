@@ -43,4 +43,9 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&there).unwrap(), "version 2");
         assert!(!there.with_extension("new").exists());
     }
+
+    #[test]
+    fn runs_on_a_pc_without_microsofts_runtime() {
+        const { assert!(cfg!(target_feature = "crt-static"), "app/.cargo/config.toml puts it in the exe") }
+    }
 }

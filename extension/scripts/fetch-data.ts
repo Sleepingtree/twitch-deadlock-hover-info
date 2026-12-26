@@ -1,18 +1,14 @@
 // Snapshots items, heroes and their icons from the community API (deadlock-api.com), so viewers'
 // browsers never call it. Rerun after a game patch.
 //   data/snapshot.json          tooltips (committed)
-//   data/icons/items/<id>.png   what the detector matches, and what the overlay shows
-//   data/icons/abilities/<id>.png
-//   data/heroes/<id>.png        for the app's window; not in icons/, which viewers download
-import { mkdir, rm } from 'node:fs/promises'
+//   data/icons/, data/heroes/   the pictures (icons.ts)
 import type { Ability, Hero, Item, Section, Snapshot, Stat } from '../src/data.ts'
 import { toRuns, type Run } from '../src/richText.ts'
 import { fillIn, gameText } from './game-text.ts'
+import { API, DATA, download, get, type Icon } from './icons.ts'
 
-const API = 'https://api.deadlock-api.com/v1/assets'
 // What to call the two forms of heroes with two sets of skills.
 const FORMS: Record<string, [string, string]> = { Silver: ['Human form', 'Wolf form'] }
-const DATA = `${import.meta.dir}/../../data`
 
 type Property = { value?: string | number; label?: string; postfix?: string; prefix?: string; disable_value?: string }
 type Raw = {
@@ -54,12 +50,6 @@ type RawHero = {
   disabled: boolean
   items: Record<string, string>
   images: { icon_image_small: string }
-}
-
-async function get<T>(url: string): Promise<T> {
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`${res.status} ${url}`)
-  return (await res.json()) as T
 }
 
 // Named neither by the API nor by the game.
@@ -167,7 +157,7 @@ const [raw, rawHeroes] = await Promise.all([
   get<RawHero[]>(`${API}/heroes`),
 ])
 const byClass = new Map(raw.map((r) => [r.class_name, r]))
-const icons: { url: string; file: string }[] = []
+const icons: Icon[] = []
 
 const items: Item[] = raw
   .filter((r) => r.type === 'upgrade' && r.shopable && r.shop_image)
@@ -220,22 +210,7 @@ const shown = new Set(heroes.map((h) => h.id))
 for (const h of rawHeroes.filter((raw) => shown.has(raw.id)))
   icons.push({ url: h.images.icon_image_small, file: `heroes/${h.id}.png` })
 
-// Everything downloads before the old icons go, so a failed run leaves them alone.
-const files: { file: string; bytes: ArrayBuffer }[] = []
-const queue = [...icons]
-await Promise.all(
-  Array.from({ length: 8 }, async () => {
-    for (let icon = queue.pop(); icon; icon = queue.pop()) {
-      const res = await fetch(icon.url)
-      if (!res.ok) throw new Error(`${res.status} ${icon.url}`)
-      files.push({ file: icon.file, bytes: await res.arrayBuffer() })
-    }
-  }),
-)
-for (const folder of ['icons', 'heroes']) await rm(`${DATA}/${folder}`, { recursive: true, force: true })
-for (const folder of ['icons/items', 'icons/abilities', 'heroes']) await mkdir(`${DATA}/${folder}`, { recursive: true })
-for (const { file, bytes } of files) await Bun.write(`${DATA}/${file}`, bytes)
-
+await download(icons)
 const snapshot: Snapshot = { fetchedAt: new Date().toISOString().slice(0, 10), items, heroes }
 await Bun.write(`${DATA}/snapshot.json`, `${JSON.stringify(snapshot, null, 1)}\n`)
-console.log(`${items.length} items, ${heroes.length} heroes, ${files.length} icons`)
+console.log(`${items.length} items, ${heroes.length} heroes, ${icons.length} icons`)

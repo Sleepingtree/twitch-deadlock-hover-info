@@ -1,6 +1,7 @@
 {
   "name": "deadlock-hover-extension",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "bun scripts/dev.ts",
@@ -9,6 +10,7 @@
     "build": "bun scripts/build.ts",
     "build:demo": "bun scripts/build.ts --demo",
     "fetch:data": "bun scripts/fetch-data.ts",
+    "fetch:icons": "bun scripts/icons.ts",
     "test": "bun test",
     "lint": "tsc --noEmit"
   },
