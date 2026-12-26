@@ -11,6 +11,7 @@
   .dot { flex: none; width: 12px; height: 12px; margin-top: 6px; border-radius: 50%; background: #63636e; }
   .on .dot { background: #2fae86; box-shadow: 0 0 0 4px #2fae8633; }
   .status p { margin-top: 4px; }
+  #hero { width: 34px; height: 34px; margin: -8px 2px -8px 0; vertical-align: middle; object-fit: contain; }
   #problem { margin-top: 12px; padding: 10px 12px; border-radius: 6px; background: #3b2a14; color: #f2c572; overflow-wrap: anywhere; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-top: 1px solid #2f2f35; }
   .status + .row, #problem + .row { margin-top: 16px; }
@@ -31,7 +32,7 @@
 <body>
   <div class="status" id="status" role="status">
     <span class="dot"></span>
-    <div><h1 id="title">Starting…</h1><p id="text"></p></div>
+    <div><h1><span id="title">Starting…</span><span id="showing" hidden>Showing <img id="hero" alt=""> <span id="whose"></span></span></h1><p id="text"></p></div>
   </div>
   <p id="problem" role="alert" hidden></p>
   <div class="row">
@@ -54,6 +55,13 @@
     function show(s) {
       $('status').classList.toggle('on', s.on)
       $('title').textContent = s.title
+      $('title').hidden = !!s.hero
+      $('showing').hidden = !s.hero
+      if (s.hero) {
+        $('whose').textContent = `${s.hero.name}’s skills`
+        $('hero').hidden = !s.hero.picture
+        if (s.hero.picture) $('hero').src = s.hero.picture
+      }
       $('text').textContent = s.text
       $('problem').hidden = !s.problem
       $('problem').textContent = s.problem ?? ''

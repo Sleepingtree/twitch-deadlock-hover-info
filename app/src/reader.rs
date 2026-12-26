@@ -9,9 +9,17 @@ use std::time::Duration;
 use deadlock_detector::capture::watch_while;
 use deadlock_detector::{Detector, State, Tracker};
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hero {
+    pub id: u32,
+    pub name: String,
+}
+
 #[derive(Default)]
 pub struct Seen {
     pub state: Option<State>,
+    /// The hero in it.
+    pub hero: Option<Hero>,
     /// The window isn't 16:9: nothing can be read.
     pub wrong_shape: bool,
     pub problem: Option<String>,
@@ -44,8 +52,9 @@ impl Reader {
                         let mut seen = open(&seen);
                         seen.wrong_shape = picture.is_none();
                         seen.problem = None;
-                        if state.is_some() {
-                            seen.state = state;
+                        if let Some(state) = state {
+                            seen.hero = state.hero.map(|id| Hero { id, name: detector.hero_name(id).into() });
+                            seen.state = Some(state);
                         }
                         true
                     }

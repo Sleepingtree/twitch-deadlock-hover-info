@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use deadlock_detector::{EVENT_SLOTS, SLOTS, State};
 
-use crate::reader::Reader;
+use crate::reader::{Hero, Reader};
 use crate::store::Store;
 use crate::twitch::{Login, Pass, Refused, Twitch};
 use crate::win;
@@ -54,6 +54,8 @@ pub struct Status {
     pub account: Option<String>,
     pub problem: Option<String>,
     pub paused: bool,
+    /// Whose skills viewers can hover now.
+    pub hero: Option<Hero>,
 }
 
 pub struct Service {
@@ -72,6 +74,8 @@ pub struct Service {
     live: Option<(bool, Instant)>,
     pass: Option<Pass>,
     reader: Option<Reader>,
+    /// In the picture now.
+    hero: Option<Hero>,
     /// What viewers have, and since when.
     sent: Option<(State, Instant)>,
     problem: Option<String>,
@@ -93,6 +97,7 @@ impl Service {
             live: None,
             pass: None,
             reader: None,
+            hero: None,
             sent: None,
             problem: None,
             not_before: Instant::now(),
@@ -105,7 +110,8 @@ impl Service {
         loop {
             let what = self.step(win::window_open(GAME_WINDOW));
             let account = self.login.as_ref().map(|login| login.account.clone());
-            let status = Status { what, account, problem: self.problem.clone(), paused: self.paused };
+            let hero = self.shown().cloned();
+            let status = Status { what, account, problem: self.problem.clone(), paused: self.paused, hero };
             if told.as_ref() != Some(&status) {
                 report(status.clone());
                 told = Some(status);
@@ -118,6 +124,12 @@ impl Service {
         }
     }
 
+    /// The hero whose skills viewers have. Not when they aren't on screen or don't get there.
+    fn shown(&self) -> Option<&Hero> {
+        let there = matches!(&self.sent, Some((State { bar: Some(_), .. }, _)));
+        self.hero.as_ref().filter(|_| there && self.problem.is_none())
+    }
+
     fn step(&mut self, game: bool) -> What {
         let what = self.now(game);
         if what != What::Sending {
@@ -127,6 +139,7 @@ impl Service {
         let reader = self.reader.get_or_insert_with(|| Reader::start(GAME_WINDOW, self.data.clone()));
         let seen = reader.seen();
         let (state, wrong_shape, problem) = (seen.state.clone(), seen.wrong_shape, seen.problem.clone());
+        self.hero = seen.hero.clone();
         drop(seen);
         if let Some(why) = problem {
             self.problem = Some(format!("Can't read the game: {why}"));
@@ -237,7 +250,7 @@ impl Service {
 
     /// Stops reading, and takes back what viewers can still hover.
     fn stop(&mut self) {
-        self.reader = None;
+        (self.reader, self.hero) = (None, None);
         if let (Some((State { layout: Some(_), .. }, _)), Some(pass)) = (self.sent.take(), &self.pass) {
             // If it fails, the extension hides them by itself a little later.
             let _ = self.twitch.send(pass, &nothing());
@@ -416,6 +429,23 @@ mod tests {
         assert!(!due(Some(&sent), &playing(), start + TICK));
         assert!(due(Some(&sent), &nothing(), start + TICK));
         assert!(due(Some(&sent), &playing(), start + REPEAT));
+    }
+
+    #[test]
+    fn says_whose_skills_viewers_have() {
+        let (mut service, _got) = service("hero", &[(200, PASS), (204, ""), (204, ""), (500, "")]);
+        let bebop = Hero { id: 15, name: "Bebop".into() };
+        service.hero = Some(bebop.clone());
+        assert_eq!(service.shown(), None);
+        service.send(State { hero: Some(15), bar: Some(deadlock_detector::Bar::Match), ..playing() });
+        assert_eq!(service.shown(), Some(&bebop));
+        // Dead, say: the skills aren't on screen.
+        service.send(State { hero: Some(15), ..playing() });
+        assert_eq!(service.shown(), None);
+        service.send(State { hero: Some(15), bar: Some(deadlock_detector::Bar::Match), ..playing() });
+        assert!(service.problem.is_some() && service.shown().is_none());
+        service.stop();
+        assert_eq!(service.hero, None);
     }
 
     #[test]

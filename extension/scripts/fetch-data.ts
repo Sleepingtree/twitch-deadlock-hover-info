@@ -3,6 +3,7 @@
 //   data/snapshot.json          tooltips (committed)
 //   data/icons/items/<id>.png   what the detector matches, and what the overlay shows
 //   data/icons/abilities/<id>.png
+//   data/heroes/<id>.png        for the app's window; not in icons/, which viewers download
 import { mkdir, rm } from 'node:fs/promises'
 import type { Ability, Hero, Item, Section, Snapshot, Stat } from '../src/data.ts'
 import { toRuns, type Run } from '../src/richText.ts'
@@ -52,6 +53,7 @@ type RawHero = {
   player_selectable: boolean
   disabled: boolean
   items: Record<string, string>
+  images: { icon_image_small: string }
 }
 
 async function get<T>(url: string): Promise<T> {
@@ -144,7 +146,7 @@ function abilityText(raw: Raw): Run[] {
 }
 
 function toAbility(raw: Raw): Ability {
-  if (raw.image) icons.push({ url: raw.image, file: `abilities/${raw.id}.png` })
+  if (raw.image) icons.push({ url: raw.image, file: `icons/abilities/${raw.id}.png` })
   const important = (raw.tooltip_details?.info_sections ?? [])
     .flatMap((s) => s.properties_block ?? [])
     .flatMap((b) => b.properties ?? [])
@@ -181,7 +183,7 @@ const items: Item[] = raw
     }
     // "christmas" → "Christmas"
     const event = /\/seasonal\/(\w+)\//.exec(r.shop_image!)?.[1]?.replace(/^./, (c) => c.toUpperCase())
-    icons.push({ url: r.shop_image!, file: `items/${r.id}.png` })
+    icons.push({ url: r.shop_image!, file: `icons/items/${r.id}.png` })
     const item: Item = {
       id: r.id,
       name,
@@ -214,6 +216,10 @@ const heroes: Hero[] = rawHeroes
   }))
   .sort((a, b) => a.name.localeCompare(b.name))
 
+const shown = new Set(heroes.map((h) => h.id))
+for (const h of rawHeroes.filter((raw) => shown.has(raw.id)))
+  icons.push({ url: h.images.icon_image_small, file: `heroes/${h.id}.png` })
+
 // Everything downloads before the old icons go, so a failed run leaves them alone.
 const files: { file: string; bytes: ArrayBuffer }[] = []
 const queue = [...icons]
@@ -226,10 +232,9 @@ await Promise.all(
     }
   }),
 )
-await rm(`${DATA}/icons`, { recursive: true, force: true })
-await mkdir(`${DATA}/icons/items`, { recursive: true })
-await mkdir(`${DATA}/icons/abilities`, { recursive: true })
-for (const { file, bytes } of files) await Bun.write(`${DATA}/icons/${file}`, bytes)
+for (const folder of ['icons', 'heroes']) await rm(`${DATA}/${folder}`, { recursive: true, force: true })
+for (const folder of ['icons/items', 'icons/abilities', 'heroes']) await mkdir(`${DATA}/${folder}`, { recursive: true })
+for (const { file, bytes } of files) await Bun.write(`${DATA}/${file}`, bytes)
 
 const snapshot: Snapshot = { fetchedAt: new Date().toISOString().slice(0, 10), items, heroes }
 await Bun.write(`${DATA}/snapshot.json`, `${JSON.stringify(snapshot, null, 1)}\n`)

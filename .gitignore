@@ -8,5 +8,6 @@ dist-demo
 
 # Valve's art: recreate with `bun run fetch:data` in extension/
 data/icons/
+data/heroes/
 # Frames pulled from recordings
 detector/frames/

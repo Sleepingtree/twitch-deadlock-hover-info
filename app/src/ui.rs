@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::json;
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
@@ -14,6 +16,7 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuIt
 use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use wry::{WebContext, WebView, WebViewBuilder};
 
+use crate::reader::Hero;
 use crate::service::{Command, Service, Status, What};
 use crate::store::{Settings, Store};
 use crate::twitch::Twitch;
@@ -83,10 +86,10 @@ pub fn run() -> Result<(), String> {
         let mut wanted = false;
         match event {
             Event::UserEvent(Happened::Status(new)) => {
-                line.set_text(words(&new).0);
+                line.set_text(title(&new));
                 pause.set_checked(new.paused);
                 if let Some(tray) = &tray {
-                    let _ = tray.set_tooltip(Some(format!("{NAME}: {}", words(&new).0)));
+                    let _ = tray.set_tooltip(Some(format!("{NAME}: {}", title(&new))));
                 }
                 if settings.paused != new.paused {
                     settings.paused = new.paused;
@@ -185,8 +188,25 @@ fn words(status: &Status) -> (&'static str, &'static str) {
         What::NoGame => ("Sleeping", "Wakes up by itself when Deadlock starts."),
         What::NotLive => ("Waiting for your stream", "Deadlock is running. Starts when you go live."),
         What::WrongShape => ("Can't read this resolution", "Deadlock has to run in a 16:9 resolution, such as 1920×1080."),
-        What::Sending => ("On", "Viewers can hover your items and skills."),
+        What::Sending if status.hero.is_some() => ("On", "Viewers can hover your items and skills."),
+        // Then the hero isn't what's missing.
+        What::Sending if status.problem.is_some() => ("On", "Something isn't working. It keeps trying."),
+        What::Sending => ("On, no hero detected", "Shows your hero once your skills are on screen."),
     }
+}
+
+/// The same few words, or whose skills viewers have.
+fn title(status: &Status) -> String {
+    match &status.hero {
+        Some(hero) => format!("Showing {}'s skills", hero.name),
+        None => words(status).0.into(),
+    }
+}
+
+/// The hero's picture as an address for the page. None without the file.
+fn portrait(hero: &Hero) -> Option<String> {
+    let png = std::fs::read(data().join(format!("heroes/{}.png", hero.id))).ok()?;
+    Some(format!("data:image/png;base64,{}", STANDARD.encode(png)))
 }
 
 /// An icon's pixels.
@@ -209,7 +229,7 @@ impl SettingsWindow {
         let window = WindowBuilder::new()
             .with_title(NAME)
             .with_window_icon(tao::window::Icon::from_rgba(rgba, width, height).ok())
-            .with_inner_size(LogicalSize::new(420.0, 430.0))
+            .with_inner_size(LogicalSize::new(440.0, 430.0))
             .with_resizable(false)
             .with_maximizable(false)
             .build(target)
@@ -232,6 +252,7 @@ impl SettingsWindow {
         let shown = json!({
             "title": title,
             "text": text,
+            "hero": status.hero.as_ref().map(|hero| json!({ "name": hero.name, "picture": portrait(hero) })),
             "on": status.what == What::Sending,
             "connecting": status.what == What::Connecting,
             "account": status.account,
@@ -255,6 +276,25 @@ mod tests {
         assert!(opens_by_itself(&store));
         store.save_login(Some(&crate::twitch::tests::login())).unwrap();
         assert!(!opens_by_itself(&store));
+    }
+
+    #[test]
+    fn says_when_no_hero_is_detected() {
+        let status = Status { what: What::Sending, account: None, problem: None, paused: false, hero: None };
+        assert_eq!(title(&status), "On, no hero detected");
+        let hero = Some(Hero { id: 15, name: "Bebop".into() });
+        assert_eq!(title(&Status { hero, ..status.clone() }), "Showing Bebop's skills");
+        assert_eq!(title(&Status { problem: Some("refused".into()), ..status }), "On");
+    }
+
+    #[test]
+    fn every_hero_has_a_picture() {
+        let snapshot = std::fs::read(data().join("snapshot.json")).unwrap();
+        let snapshot: serde_json::Value = serde_json::from_slice(&snapshot).unwrap();
+        for hero in snapshot["heroes"].as_array().unwrap() {
+            let hero = Hero { id: hero["id"].as_u64().unwrap() as u32, name: hero["name"].as_str().unwrap().into() };
+            assert!(portrait(&hero).is_some(), "{}: `bun run fetch:data` in extension/", hero.name);
+        }
     }
 
     #[test]
