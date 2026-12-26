@@ -6,6 +6,7 @@ pub mod capture;
 mod frame;
 mod layout;
 mod matcher;
+mod pack;
 mod skills;
 mod tracker;
 
@@ -14,7 +15,7 @@ pub use layout::{EVENT_SLOTS, Layout, SLOTS};
 pub use skills::{Bar, Skills};
 pub use tracker::{State, Tracker};
 use matcher::Print;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use skills::Shape;
 use std::path::Path;
 
@@ -83,7 +84,7 @@ struct Skill {
     alternate: Option<Box<Skill>>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Item {
     pub id: u32,
     pub name: String,

@@ -6,6 +6,8 @@
 //!     The states the overlay would get, one reading a second: a JSON line {"at", "state"} for each.
 //!   live [--title Deadlock] [--picture out.jpg]
 //!     The same from the running game, as JSON lines {"state"}. --picture keeps the last picture there.
+//!   pack
+//!     Writes data/fingerprints.bin, which the app (../app) carries. After every fetch:data.
 //! check and track need ffmpeg.
 use deadlock_detector::{Detector, EVENT_SLOTS, Frame, SLOTS, Slot, Square, Tracker};
 use std::io::{BufRead, BufReader};
@@ -42,9 +44,10 @@ fn main() -> Result<(), String> {
     match mode.as_str() {
         "check" => check(&detector, &options, &data),
         "track" => track(&detector, &options),
+        "pack" => std::fs::write(data.join("fingerprints.bin"), detector.pack()).map_err(|e| e.to_string()),
         #[cfg(windows)]
         "live" => live(detector, options),
-        _ => Err("usage: check <video or png> | track <video> | live (see src/main.rs)".into()),
+        _ => Err("usage: check <video or png> | track <video> | live | pack (see src/main.rs)".into()),
     }
 }
 

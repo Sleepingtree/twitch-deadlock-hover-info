@@ -35,6 +35,22 @@ impl Print {
         Self { slices }
     }
 
+    /// All its numbers, from 0 to 1.
+    pub fn numbers(&self) -> impl Iterator<Item = f32> {
+        self.slices.iter().flatten().flatten().copied()
+    }
+
+    /// Back from `numbers`. None when there aren't enough.
+    pub fn from_numbers(numbers: &mut impl Iterator<Item = f32>) -> Option<Self> {
+        let mut slices: [Vec<[f32; 3]>; SLICES] = Default::default();
+        for (s, slice) in slices.iter_mut().enumerate() {
+            for _ in cells().filter(|(_, of)| *of == s) {
+                slice.push([numbers.next()?, numbers.next()?, numbers.next()?]);
+            }
+        }
+        Some(Self { slices })
+    }
+
     /// How much the picture varies: an empty slot is nearly flat.
     pub fn contrast(&self) -> f32 {
         let all: Vec<f32> = self.slices.iter().flatten().map(|c| (c[0] + c[1] + c[2]) / 3.0).collect();

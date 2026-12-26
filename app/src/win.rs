@@ -1,6 +1,6 @@
 //! The bits of Windows that have no crate here.
 
-use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, GetLastError, LocalFree};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, GetLastError, LocalFree};
 use windows_sys::Win32::Security::Cryptography::{
     CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
 };
@@ -20,10 +20,21 @@ pub fn window_open(title: &str) -> bool {
     !unsafe { FindWindowW(std::ptr::null(), wide(title).as_ptr()) }.is_null()
 }
 
-/// False if another copy of the app is running. Held until the app ends.
+/// False if another copy of the app is running, also after a moment: one that has just moved to its
+/// folder starts while the download is still ending. Held until the app ends.
 pub fn only_copy(name: &str) -> bool {
-    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, wide(&format!("Local\\{name}")).as_ptr()) };
-    !handle.is_null() && unsafe { GetLastError() } != ERROR_ALREADY_EXISTS
+    let name = wide(&format!("Local\\{name}"));
+    for _ in 0..15 {
+        let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+        let taken = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+        if !handle.is_null() && !taken {
+            return true;
+        }
+        // Or this one would keep it taken.
+        unsafe { CloseHandle(handle) };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    false
 }
 
 pub fn message_box(title: &str, text: &str) {

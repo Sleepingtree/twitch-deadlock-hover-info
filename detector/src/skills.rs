@@ -71,6 +71,17 @@ impl Shape {
         Self::sample(&Frame::new(width, height, rgb), square)
     }
 
+    /// All its numbers, from 0 to 1.
+    pub fn numbers(&self) -> impl Iterator<Item = f32> {
+        self.0.iter().copied()
+    }
+
+    /// Back from `numbers`. None when there aren't enough.
+    pub fn from_numbers(numbers: &mut impl Iterator<Item = f32>) -> Option<Self> {
+        let shape: Vec<f32> = numbers.take(CELLS * CELLS).collect();
+        (shape.len() == CELLS * CELLS).then_some(Self(shape))
+    }
+
     fn sample(frame: &Frame, square: Square) -> Self {
         Self(frame.sample(square, CELLS).iter().map(|c| (c[0] + c[1] + c[2]) / 3.0).collect())
     }

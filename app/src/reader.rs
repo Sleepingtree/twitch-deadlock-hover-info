@@ -1,7 +1,6 @@
 //! Reads the game's window once a second, on a thread of its own, for as long as this exists. The
-//! icons are only in memory meanwhile.
+//! fingerprints are only unpacked meanwhile.
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -31,12 +30,11 @@ pub struct Reader {
 }
 
 impl Reader {
-    /// `data`: the folder with snapshot.json and the icons.
-    pub fn start(title: &'static str, data: PathBuf) -> Reader {
+    pub fn start(title: &'static str) -> Reader {
         let reader = Reader { stop: Arc::default(), seen: Arc::default() };
         let (stop, seen) = (reader.stop.clone(), reader.seen.clone());
         std::thread::spawn(move || {
-            let detector = match Detector::load(&data) {
+            let detector = match Detector::unpack(include_bytes!("../../data/fingerprints.bin")) {
                 Ok(detector) => Arc::new(detector),
                 Err(why) => return open(&seen).problem = Some(why),
             };

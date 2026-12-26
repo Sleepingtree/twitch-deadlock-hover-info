@@ -5,7 +5,7 @@ use crate::{Detector, Frame, State, Tracker};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use windows_capture::capture::{Context, GraphicsCaptureApiHandler};
-use windows_capture::graphics_capture_api::InternalCaptureControl;
+use windows_capture::graphics_capture_api::{GraphicsCaptureApi, InternalCaptureControl};
 use windows_capture::settings::{
     ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings, MinimumUpdateIntervalSettings,
     SecondaryWindowSettings, Settings,
@@ -83,12 +83,17 @@ pub fn watch_while(
     on_picture: impl FnMut(Option<Frame>) -> bool + Send + 'static,
 ) -> Result<(), String> {
     let window = Window::from_name(title).map_err(|e| e.to_string())?;
+    // Older Windows refuses what it doesn't know. There the game has a yellow border while it's read,
+    // and pictures come faster than asked for: `on_frame_arrived` skips those.
+    let cursor = GraphicsCaptureApi::is_cursor_settings_supported().unwrap_or(false);
+    let border = GraphicsCaptureApi::is_border_settings_supported().unwrap_or(false);
+    let interval = GraphicsCaptureApi::is_minimum_update_interval_supported().unwrap_or(false);
     let settings = Settings::new(
         window,
-        CursorCaptureSettings::WithoutCursor,
-        DrawBorderSettings::WithoutBorder,
+        if cursor { CursorCaptureSettings::WithoutCursor } else { CursorCaptureSettings::Default },
+        if border { DrawBorderSettings::WithoutBorder } else { DrawBorderSettings::Default },
         SecondaryWindowSettings::Default,
-        MinimumUpdateIntervalSettings::Custom(every),
+        if interval { MinimumUpdateIntervalSettings::Custom(every) } else { MinimumUpdateIntervalSettings::Default },
         DirtyRegionSettings::Default,
         ColorFormat::Rgba8,
         (every, Box::new(on_picture) as OnPicture),

@@ -1,7 +1,6 @@
 //! The tray icon and the settings window (settings.html). The window's web page costs memory, so it
 //! only exists while it's open.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 
@@ -20,7 +19,7 @@ use crate::reader::Hero;
 use crate::service::{Command, Service, Status, What};
 use crate::store::{Settings, Store};
 use crate::twitch::Twitch;
-use crate::{NAME, win};
+use crate::{NAME, install, win};
 
 const PAGE: &str = include_str!("settings.html");
 
@@ -35,16 +34,19 @@ enum Happened {
 
 pub fn run() -> Result<(), String> {
     if !win::only_copy(NAME) {
-        return Err(format!("{NAME} is already running: its icon is next to the clock."));
+        return Err(format!("{NAME} is already running: its icon is next to the clock. For a new version, quit that one first."));
     }
     let store = Store::open()?;
+    if !TEST_BUILD && install::move_in(&store.folder, NAME)? {
+        return Ok(());
+    }
     let mut settings = store.settings();
     let mut problem = apply(&settings).err();
     let twitch = Twitch::new(std::env::var("TOOLTIPS_SERVER").ok())?;
 
     let events = EventLoopBuilder::<Happened>::with_user_event().build();
     let (commands, inbox) = channel();
-    let service = Service::new(twitch, store.clone(), data(), commands.clone());
+    let service = Service::new(twitch, store.clone(), commands.clone());
     let proxy = events.create_proxy();
     std::thread::spawn(move || {
         service.run(inbox, move |status| {
@@ -141,10 +143,8 @@ fn opens_by_itself(store: &Store) -> bool {
     store.login().is_none()
 }
 
-/// The detector's data. Until the app brings its own (PLAN.md), this repo's.
-fn data() -> PathBuf {
-    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../data"))
-}
+/// The heroes' pictures (PNG), by id. From build.rs.
+const PORTRAITS: &[(u32, &[u8])] = include!(concat!(env!("OUT_DIR"), "/heroes.rs"));
 
 /// A build from this repo isn't where Windows should start the app from.
 const TEST_BUILD: bool = cfg!(debug_assertions);
@@ -203,9 +203,9 @@ fn title(status: &Status) -> String {
     }
 }
 
-/// The hero's picture as an address for the page. None without the file.
+/// The hero's picture as an address for the page.
 fn portrait(hero: &Hero) -> Option<String> {
-    let png = std::fs::read(data().join(format!("heroes/{}.png", hero.id))).ok()?;
+    let (_, png) = PORTRAITS.iter().find(|(id, _)| *id == hero.id)?;
     Some(format!("data:image/png;base64,{}", STANDARD.encode(png)))
 }
 
@@ -289,8 +289,7 @@ mod tests {
 
     #[test]
     fn every_hero_has_a_picture() {
-        let snapshot = std::fs::read(data().join("snapshot.json")).unwrap();
-        let snapshot: serde_json::Value = serde_json::from_slice(&snapshot).unwrap();
+        let snapshot: serde_json::Value = serde_json::from_str(include_str!("../../data/snapshot.json")).unwrap();
         for hero in snapshot["heroes"].as_array().unwrap() {
             let hero = Hero { id: hero["id"].as_u64().unwrap() as u32, name: hero["name"].as_str().unwrap().into() };
             assert!(portrait(&hero).is_some(), "{}: `bun run fetch:data` in extension/", hero.name);

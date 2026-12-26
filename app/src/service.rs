@@ -1,7 +1,6 @@
 //! The work, on a thread of its own: sleeps until there's a game and the channel is live, then reads
 //! the HUD and sends it to the viewers. Asleep it only asks Windows for the game's window now and then.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -61,8 +60,6 @@ pub struct Status {
 pub struct Service {
     twitch: Arc<Twitch>,
     store: Store,
-    /// The detector's data.
-    data: PathBuf,
     to_self: Sender<Command>,
     login: Option<Login>,
     /// Twitch's page, while the login waits to be approved.
@@ -84,14 +81,13 @@ pub struct Service {
 }
 
 impl Service {
-    pub fn new(twitch: Twitch, store: Store, data: PathBuf, to_self: Sender<Command>) -> Service {
+    pub fn new(twitch: Twitch, store: Store, to_self: Sender<Command>) -> Service {
         Service {
             twitch: Arc::new(twitch),
             login: store.login(),
             paused: store.settings().paused,
             offline_too: std::env::var_os("TOOLTIPS_OFFLINE").is_some(),
             store,
-            data,
             to_self,
             connecting: None,
             live: None,
@@ -136,7 +132,7 @@ impl Service {
             self.stop();
             return what;
         }
-        let reader = self.reader.get_or_insert_with(|| Reader::start(GAME_WINDOW, self.data.clone()));
+        let reader = self.reader.get_or_insert_with(|| Reader::start(GAME_WINDOW));
         let seen = reader.seen();
         let (state, wrong_shape, problem) = (seen.state.clone(), seen.wrong_shape, seen.problem.clone());
         self.hero = seen.hero.clone();
@@ -329,7 +325,7 @@ mod tests {
         let (twitch, got) = fake(answers);
         let store = temporary(name);
         store.save_login(Some(&login())).unwrap();
-        (Service::new(twitch, store, PathBuf::new(), std::sync::mpsc::channel().0), got)
+        (Service::new(twitch, store, std::sync::mpsc::channel().0), got)
     }
 
     fn playing() -> State {
@@ -377,7 +373,7 @@ mod tests {
     #[ignore = "needs the login the app saved, and the internet"]
     fn the_website_gives_a_pass_twitch_takes() {
         let (twitch, store) = (Twitch::new(None).unwrap(), Store::open().unwrap());
-        let mut service = Service::new(twitch, store, PathBuf::new(), std::sync::mpsc::channel().0);
+        let mut service = Service::new(twitch, store, std::sync::mpsc::channel().0);
         service.try_to_send(&nothing()).unwrap();
         assert!(service.pass.is_some());
     }
@@ -387,7 +383,7 @@ mod tests {
         let store = temporary("restart");
         store.save_settings(&crate::store::Settings { paused: true, ..Default::default() }).unwrap();
         store.save_login(Some(&login())).unwrap();
-        let mut service = Service::new(fake(&[]).0, store, PathBuf::new(), std::sync::mpsc::channel().0);
+        let mut service = Service::new(fake(&[]).0, store, std::sync::mpsc::channel().0);
         assert_eq!(service.step(true), What::Paused);
     }
 

@@ -30,6 +30,24 @@ fn names(detector: &Detector, reading: &Reading) -> Vec<String> {
 }
 
 #[test]
+fn the_apps_fingerprints_are_up_to_date_and_read_the_same() {
+    let detector = Detector::load(&root("../data")).unwrap();
+    let packed = std::fs::read(root("../data/fingerprints.bin")).unwrap();
+    assert!(packed == detector.pack(), "run `cargo run --release -- pack`");
+    let unpacked = Detector::unpack(&packed).unwrap();
+    for (fixture, left, top) in [("shop", 0, 1200), ("match", 0, 1200), ("skills-match", 1000, 1240)] {
+        let frame = frame_at(fixture, left, top);
+        let (a, b) = (detector.read(&frame), unpacked.read(&frame));
+        let slots = |r: &Option<Reading>| r.as_ref().map(|r| r.guesses.map(|g| g.slot));
+        assert_eq!(slots(&a), slots(&b), "{fixture}");
+        for (a, b) in a.iter().flat_map(|r| &r.guesses).zip(b.iter().flat_map(|r| &r.guesses)) {
+            assert!((a.similarity - b.similarity).abs() < 1e-3 && (a.lead - b.lead).abs() < 1e-3, "{fixture}");
+        }
+    }
+    assert!(Detector::unpack(&packed[..packed.len() / 2]).is_err() && Detector::unpack(b"").is_err());
+}
+
+#[test]
 fn reads_a_full_build_with_the_shop_open() {
     let detector = Detector::load(&root("../data")).unwrap();
     let reading = detector.read(&frame("shop")).unwrap();
