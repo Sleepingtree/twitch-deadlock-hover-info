@@ -54,6 +54,7 @@ jobs:
       - name: App
         working-directory: app
         run: |
+          bun test
           cargo test --locked
           cargo clippy --locked --all-targets -- -D warnings
           cargo build --locked --release

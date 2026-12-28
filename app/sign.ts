@@ -22,6 +22,10 @@ if (what === 'new-key') {
   await appendFile(ENV, `${before && !before.endsWith('\n') ? '\n' : ''}# Signs the app's updates (app/sign.ts). Keep a copy: it can't be replaced.\n${line}\n`)
   console.log(`Made ${NAME} in .env. KEY in src/update.rs has to be:\n${publicKey(pair.privateKey)}`)
 } else if (what) {
+  if (!(await Bun.file(what).exists())) {
+    console.error(`There's no file ${resolve(what)}: download update.exe from the release's draft first`)
+    process.exit(1)
+  }
   if (!key) throw new Error(`No ${NAME} in .env`)
   const secret = createPrivateKey({ key: Buffer.from(key, 'base64'), type: 'pkcs8', format: 'der' })
   if (!(await text(join(import.meta.dir, 'src/update.rs'))).includes(`"${publicKey(secret)}"`))
