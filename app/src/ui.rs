@@ -70,9 +70,7 @@ pub fn run() -> Result<(), String> {
     let menu = Menu::new();
     menu.append_items(&[&line, &PredefinedMenuItem::separator(), &open, &pause, &PredefinedMenuItem::separator(), &quit])
         .map_err(|err| text(&err))?;
-    let (rgba, width, height) = picture(include_bytes!("../../store/taskbar.png"))?;
-    let icon = tray_icon::Icon::from_rgba(rgba, width, height).map_err(|err| text(&err))?;
-    let tray = TrayIconBuilder::new().with_tooltip(NAME).with_icon(icon).with_menu(Box::new(menu.clone()));
+    let tray = TrayIconBuilder::new().with_tooltip(NAME).with_icon(Light::Gray.icon()?).with_menu(Box::new(menu.clone()));
     let mut tray = Some(tray.with_menu_on_left_click(false).build().map_err(|err| text(&err))?);
     let proxy = events.create_proxy();
     MenuEvent::set_event_handler(Some(Arc::new(move |event| {
@@ -112,6 +110,9 @@ pub fn run() -> Result<(), String> {
                 pause.set_checked(new.paused);
                 if let Some(tray) = &tray {
                     let _ = tray.set_tooltip(Some(format!("{NAME}: {}", title(&new))));
+                    if status.as_ref().map(light).unwrap_or(Light::Gray) != light(&new) {
+                        let _ = tray.set_icon(light(&new).icon().ok());
+                    }
                 }
                 if settings.paused != new.paused {
                     settings.paused = new.paused;
@@ -272,6 +273,40 @@ fn title(status: &Status) -> String {
     }
 }
 
+/// The tray icon's color.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Light {
+    /// Nothing to do: no game, paused or not connected.
+    Gray,
+    /// The game runs, but viewers don't have the hero's skills.
+    Yellow,
+    Green,
+}
+
+impl Light {
+    /// store/taskbar.svg with another iris.
+    fn png(self) -> &'static [u8] {
+        match self {
+            Light::Gray => include_bytes!("../tray/gray.png"),
+            Light::Yellow => include_bytes!("../tray/yellow.png"),
+            Light::Green => include_bytes!("../tray/green.png"),
+        }
+    }
+
+    fn icon(self) -> Result<tray_icon::Icon, String> {
+        let (rgba, width, height) = picture(self.png())?;
+        tray_icon::Icon::from_rgba(rgba, width, height).map_err(|err| err.to_string())
+    }
+}
+
+fn light(status: &Status) -> Light {
+    match status.what {
+        What::NotConnected | What::Connecting | What::Paused | What::NoGame => Light::Gray,
+        What::Sending if status.hero.is_some() && status.problem.is_none() => Light::Green,
+        What::NotLive | What::WrongShape | What::Sending => Light::Yellow,
+    }
+}
+
 /// The hero's picture as an address for the page.
 fn portrait(hero: &Hero) -> Option<String> {
     let (_, png) = PORTRAITS.iter().find(|(id, _)| *id == hero.id)?;
@@ -375,10 +410,26 @@ mod tests {
 
     #[test]
     fn the_icons_load() {
-        for png in [&include_bytes!("../../store/taskbar.png")[..], include_bytes!("../../store/icon.png")] {
-            let (rgba, width, height) = picture(png).unwrap();
-            assert!(tray_icon::Icon::from_rgba(rgba, width, height).is_ok());
+        for light in [Light::Gray, Light::Yellow, Light::Green] {
+            assert!(light.icon().is_ok());
         }
+        let (rgba, width, height) = picture(include_bytes!("../../store/icon.png")).unwrap();
+        assert!(tao::window::Icon::from_rgba(rgba, width, height).is_ok());
+    }
+
+    #[test]
+    fn the_tray_icon_is_only_green_when_viewers_have_a_hero() {
+        let hero = Some(Hero { id: 15, name: "Bebop".into() });
+        let status = |what| Status { what, account: None, problem: None, paused: false, hero: None, newer: None };
+        for what in [What::NotConnected, What::Connecting, What::Paused, What::NoGame] {
+            assert_eq!(light(&status(what)), Light::Gray);
+        }
+        for what in [What::NotLive, What::WrongShape, What::Sending] {
+            assert_eq!(light(&status(what)), Light::Yellow);
+        }
+        let works = Status { hero, ..status(What::Sending) };
+        assert_eq!(light(&works), Light::Green);
+        assert_eq!(light(&Status { problem: Some("refused".into()), ..works }), Light::Yellow);
     }
 
     #[test]

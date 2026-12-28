@@ -20,7 +20,9 @@ app that sees which hero and items you have.
 3. That's all. The app starts with Windows, unless you unticked that, and stays next to the clock. It sleeps until you're live and
    Deadlock is running.
 
-Click its icon to pause it, disconnect Twitch, stop it from starting with Windows or let the window's X quit it.
+Its icon is gray while you aren't in a game, yellow while viewers can't see your hero's skills (such as when you're not
+live yet), and green when it all works. Click it to pause the app, disconnect Twitch, stop it from starting with
+Windows or let the window's X quit it.
 
 It updates itself, for example when a game patch changes the icons, but never while you're playing or live. You can
 switch that off in its window. It only installs versions signed with a key that isn't kept on GitHub.

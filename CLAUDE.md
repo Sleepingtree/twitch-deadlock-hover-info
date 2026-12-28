@@ -37,7 +37,8 @@ viewer's player.
   `TOOLTIPS_OFFLINE=1 cargo run` works without being live. `cargo test -- --ignored` tries a real pass, with the
   login the app saved.
   The window only opens by itself while Twitch isn't connected. `service.rs` decides when it sleeps (no game
-  window, not live, paused); `ui.rs` + `settings.html` are the tray icon and window. Its settings and the encrypted
+  window, not live, paused); `ui.rs` + `settings.html` are the tray icon (`tray/`: `store/taskbar.svg` with its iris in the
+  status color) and window. Its settings and the encrypted
   login are in `%LOCALAPPDATA%\Deadlock Tooltips`.
   `installer.iss` (Inno Setup, for the user only) puts it in `%LOCALAPPDATA%\Programs`, asks about starting with Windows
   and a desktop shortcut,
