@@ -284,7 +284,7 @@ enum Light {
 }
 
 impl Light {
-    /// store/taskbar.svg with another iris.
+    /// store/taskbar.svg with a dot in the corner.
     fn png(self) -> &'static [u8] {
         match self {
             Light::Gray => include_bytes!("../tray/gray.png"),
