@@ -39,7 +39,8 @@ viewer's player.
   The window only opens by itself while Twitch isn't connected. `service.rs` decides when it sleeps (no game
   window, not live, paused); `ui.rs` + `settings.html` are the tray icon and window. Its settings and the encrypted
   login are in `%LOCALAPPDATA%\Deadlock Tooltips`.
-  `installer.iss` (Inno Setup, for the user only) puts it in `%LOCALAPPDATA%\Programs`, asks about starting with Windows,
+  `installer.iss` (Inno Setup, for the user only) puts it in `%LOCALAPPDATA%\Programs`, asks about starting with Windows
+  and a desktop shortcut,
   and the uninstaller also deletes the login. The app itself never copies itself anywhere, and only its switch touches the
   startup entry: an unsigned exe that does those by itself gets quarantined by Windows Defender.
   `.cargo/config.toml` puts Microsoft's runtime in the exe; Cargo only reads it when run from `app/`.

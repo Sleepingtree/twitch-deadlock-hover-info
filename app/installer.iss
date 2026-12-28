@@ -36,12 +36,17 @@ OutputBaseFilename=Deadlock-Tooltips-Setup
 
 [Tasks]
 Name: startup; Description: "Start with &Windows (it stays next to the clock and sleeps until you play)"
+Name: desktop; Description: "Add a shortcut to the &desktop"; Flags: unchecked
 
 [Files]
 Source: "{#Exe}"; DestDir: "{app}"; DestName: "{#App}.exe"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#App}"; Filename: "{app}\{#App}.exe"
+Name: "{autodesktop}\{#App}"; Filename: "{app}\{#App}.exe"; Tasks: desktop
+
+[InstallDelete]
+Type: files; Name: "{autodesktop}\{#App}.lnk"; Tasks: not desktop
 
 [Registry]
 ; The same entry as the switch in the app's window, which may have changed it since.
@@ -63,13 +68,17 @@ Type: filesandordirs; Name: "{localappdata}\{#App}"
 var
   Asked: Boolean;
 
-// Installed over an older one, the box starts as the switch in the app's window is now.
+// Installed over an older one, the boxes start as things are now: the switch in the app's window, and
+// whether the shortcut is still there.
 procedure CurPageChanged(Page: Integer);
 begin
   if (Page = wpSelectTasks) and not Asked then
   begin
     Asked := True;
     if FileExists(ExpandConstant('{app}\{#App}.exe')) then
+    begin
       WizardForm.TasksList.Checked[0] := RegValueExists(HKCU, '{#Run}', '{#App}');
+      WizardForm.TasksList.Checked[1] := FileExists(ExpandConstant('{autodesktop}\{#App}.lnk'));
+    end;
   end;
 end;
