@@ -2,8 +2,10 @@
 //   bun run dev                                   a made-up build over a still frame (hot reload)
 //   bun run replay "<recording>" [from] [seconds] the detector on a piece of a recording
 //   bun run live                                  the detector on the running game
+// The setup page for streamers is at /config in all of them.
 // Pictures are kept in detector/frames/ (gitignored). replay and dev need ffmpeg or a frame there.
 import { mkdir, rm } from 'node:fs/promises'
+import config from '../src/config.html'
 import preview from '../src/dev/preview.html'
 
 const ROOT = `${import.meta.dir}/../..`
@@ -61,6 +63,7 @@ const server = Bun.serve({
     '/': preview,
     '/replay': preview,
     '/live': preview,
+    '/config': config,
     '/icons/*': file('data'),
     '/frames/*': file('detector'),
     '/states': (req, srv) =>

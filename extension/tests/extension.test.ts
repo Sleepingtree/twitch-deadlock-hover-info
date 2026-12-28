@@ -7,6 +7,7 @@ import { fillIn, parseTexts } from '../scripts/game-text.ts'
 import { iconsOf } from '../scripts/icons.ts'
 import { eventBox, itemBox, videoBox } from '../src/hud.ts'
 import { toRuns } from '../src/richText.ts'
+import { progress } from '../src/progress.ts'
 import { parseState } from '../src/state.ts'
 
 test('reads the state the detector writes', async () => {
@@ -137,4 +138,20 @@ test('finds the picture of everything in the snapshot, both forms included', () 
     { url: 'd', file: 'heroes/9.png' },
   ])
   expect(() => iconsOf(small, raw.slice(1), heroes)).toThrow('Boots')
+})
+
+test('the setup page links to the installer that a release has', async () => {
+  const root = `${import.meta.dir}/../..`
+  const page = await Bun.file(`${root}/extension/src/config.html`).text()
+  const installer = await Bun.file(`${root}/app/installer.iss`).text()
+  const name = /^OutputBaseFilename=(.+?)\r?$/m.exec(installer)![1]
+  const repo = /^#define Page "(.+)"/m.exec(installer)![1]
+  expect(page).toContain(`href="${repo}/releases/latest/download/${name}.exe"`)
+})
+
+test('the setup page says whether the app sends, and whether a hero is made out', async () => {
+  const state = parseState(await Bun.file(`${import.meta.dir}/../../data/state.sample.json`).text())!
+  expect(progress(null).on).toBe(false)
+  expect(progress(state)).toMatchObject({ on: true, title: 'It works' })
+  expect(progress({ ...state, hero: null })).toMatchObject({ on: true, title: 'The app is connected' })
 })

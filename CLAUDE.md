@@ -71,6 +71,7 @@ viewer's player.
   - `bun run dev`: a made-up build over a still frame (`?layout=shop`; `detector/frames/{match,shop}.png`)
   - `bun run replay "<recording>.mkv" <from second> <seconds>`: the detector on a piece of a
     recording, at `/replay`
+  - `/config` in all of these: the setup page
   - `bun run live`: the detector on the running game, at `/live`. `DEADLOCK_TITLE=<window title>` watches
     another window (such as an ffplay one) instead.
 - `extension/`: `bun run build` (→ `extension.zip` for Twitch), `bun run build:demo` (→
@@ -106,7 +107,9 @@ viewer's player.
   stored as text runs, `richText.ts`), no clickable elements in the top max(90px, 12vh), bottom 80px or
   right 80px. The HUD's icons are partly in that bottom strip: hovering them is a bonus, the "Build"
   button is the dependable way in.
-- Pages keep Twitch's default names: `video_overlay.html` and `panel.html`. The panel is still a
+- `config.html` is the setup page for streamers: where to get the app, and whether its messages arrive. Twitch's rules
+  allow asking streamers (never viewers) to install something, but not Twitch's name in the page's text.
+- Pages keep Twitch's default names: `video_overlay.html`, `config.html` and `panel.html`. The panel is still a
   placeholder; Twitch rejects types without real function, so build it or untick Panel before review.
 - Messages: at most 5 KB, 100 a minute per channel.
 - The zones go 35 s after the last message (`fading`), so an app that stops leaves no old build.

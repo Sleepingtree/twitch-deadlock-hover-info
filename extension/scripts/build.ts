@@ -8,7 +8,7 @@ const demo = process.argv.includes('--demo')
 const DIST = `${ROOT}/${demo ? 'dist-demo' : 'dist'}`
 const ZIP = demo ? 'extension-demo.zip' : 'extension.zip'
 // Twitch's default names, set under Asset Hosting in its console.
-const PAGES = ['video_overlay.html', 'panel.html']
+const PAGES = ['video_overlay.html', 'panel.html', 'config.html']
 
 await rm(DIST, { recursive: true, force: true })
 const result = await Bun.build({

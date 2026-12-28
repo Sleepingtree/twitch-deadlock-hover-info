@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Set up Deadlock item info</title>
+    <!-- Twitch requires its helper to be the first script. -->
+    <script src="https://extension-files.twitch.tv/helper/v1/twitch-ext.min.js"></script>
+    <link rel="stylesheet" href="./config.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Set up Deadlock item info</h1>
+      <p>
+        Your viewers can hover your items and skills to see what they do. For that you need a small, free Windows app on
+        the PC you play on: it sees which hero and items you have and tells this extension. <b>Your viewers don't need
+        to install anything.</b>
+      </p>
+      <ol>
+        <li>
+          <h2>Download the app</h2>
+          <a class="button" href="https://github.com/Sleepingtree/twitch-deadlock-hover-info/releases/latest/download/Deadlock-Tooltips-Setup.exe" target="_blank" rel="noopener">Download for Windows from GitHub</a>
+          <p>
+            It's open source:
+            <a href="https://github.com/Sleepingtree/twitch-deadlock-hover-info" target="_blank" rel="noopener">see how it works on GitHub</a>.
+          </p>
+        </li>
+        <li>
+          <h2>Install it</h2>
+          <p>
+            Open the file you downloaded. Windows may say <b>“Windows protected your PC”</b>, because it doesn't know the
+            app yet. Click <b>More info</b>, check that the app is <b>Deadlock-Tooltips-Setup.exe</b>, then click
+            <b>Run anyway</b>.
+          </p>
+        </li>
+        <li>
+          <h2>Connect your channel</h2>
+          <p>
+            Press the green <b>Connect</b> button in the app and approve it in your browser, logged in as this channel.
+            After that the app stays next to the clock and only works while you're live with Deadlock running.
+          </p>
+        </li>
+        <li>
+          <h2>Switch the extension on</h2>
+          <p>Close this page and activate the extension as an <b>overlay</b>. Then go live and play.</p>
+        </li>
+      </ol>
+      <div id="status" role="status">
+        <span class="dot"></span>
+        <div>
+          <b id="title"></b>
+          <p id="text"></p>
+        </div>
+      </div>
+      <h2>Is it safe to use with the game?</h2>
+      <p>
+        The app looks at pictures of the game's window, the way OBS does. It never opens or changes the game, never sends
+        it any input and never shows you anything over it. The pictures stay on your PC.
+      </p>
+    </main>
+    <script type="module" src="./config.ts"></script>
+  </body>
+</html>
