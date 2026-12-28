@@ -49,9 +49,10 @@ viewer's player.
   that it started, the old one goes back. Test builds only tell. The key is `UPDATE_SIGNING_KEY` in the
   gitignored `.env`: never on GitHub, nor in the workflow. The addresses, the files' names and the key's public half
   are in every app out there: keep them.
-- A release: the new version in `app/Cargo.toml` (and `Cargo.lock`: `cargo check`), push it, then push its tag
-  (`v0.1.0`), which makes a draft. Download the draft's `update.exe` (the app without its installer), `bun sign.ts
-  <update.exe>` in `app/`, add the `update.txt` it writes to the draft, publish. Without it nobody's app updates.
+- A release: the new version in `app/Cargo.toml` (and `Cargo.lock`: `cargo check`), commit, push, then `bun release.ts` in
+  `app/` (needs `gh`, logged in). It pushes the tag (`v0.1.0`), waits for the draft that the build makes, signs its
+  `update.exe` (the app without its installer) here with `sign.ts`, adds `update.txt` and asks before publishing, which
+  updates everybody's app. Without `update.txt` nobody's app updates.
 - `.github/workflows/build.yml`: all the checks and the exe, on pull requests, by hand, and on a version tag, which
   also drafts a release. No secrets in it. Its Bun and Rust versions are pinned.
 - `extension/`: React + Bun, no Vite. Run `bun run …` here. Bun only, no npm.
