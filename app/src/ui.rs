@@ -94,6 +94,18 @@ pub fn run() -> Result<(), String> {
     events.run(move |event, target, flow| {
         *flow = ControlFlow::Wait;
         let mut wanted = false;
+        let quits = match &event {
+            Event::UserEvent(Happened::Menu(event)) => event.id == *quit.id(),
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => !settings.minimize_on_exit,
+            _ => false,
+        };
+        if quits {
+            // Or a dead icon stays until the mouse passes over it.
+            tray.take();
+            window = None;
+            *flow = ControlFlow::Exit;
+            return;
+        }
         match event {
             Event::UserEvent(Happened::Status(new)) => {
                 line.set_text(title(&new));
@@ -121,13 +133,6 @@ pub fn run() -> Result<(), String> {
                     install::started(&app);
                 }
             }
-            Event::UserEvent(Happened::Menu(event)) if event.id == *quit.id() => {
-                // Or a dead icon stays until the mouse passes over it.
-                tray.take();
-                window = None;
-                *flow = ControlFlow::Exit;
-                return;
-            }
             Event::UserEvent(Happened::Menu(event)) if event.id == *pause.id() => {
                 let _ = commands.send(Command::Pause(pause.is_checked()));
             }
@@ -141,6 +146,9 @@ pub fn run() -> Result<(), String> {
                     settings.update_by_itself = on;
                     problem = store.save_settings(&settings).err();
                     let _ = commands.send(Command::UpdateByItself(on));
+                } else if let Some(on) = minimize_on_exit(&name) {
+                    settings.minimize_on_exit = on;
+                    problem = store.save_settings(&settings).err();
                 } else if name == "get update" {
                     problem = win::open(&update::page()).err();
                 } else {
@@ -220,6 +228,14 @@ fn update_by_itself(button: &str) -> Option<bool> {
     }
 }
 
+fn minimize_on_exit(button: &str) -> Option<bool> {
+    match button {
+        "minimize on exit" => Some(true),
+        "don't minimize on exit" => Some(false),
+        _ => None,
+    }
+}
+
 fn press(button: &str, commands: &Sender<Command>) {
     let command = match button {
         "connect" => Command::Connect,
@@ -282,7 +298,7 @@ impl SettingsWindow {
         let window = WindowBuilder::new()
             .with_title(NAME)
             .with_window_icon(tao::window::Icon::from_rgba(rgba, width, height).ok())
-            .with_inner_size(LogicalSize::new(440.0, 500.0))
+            .with_inner_size(LogicalSize::new(440.0, 568.0))
             .with_resizable(false)
             .with_maximizable(false)
             .build(target)
@@ -313,6 +329,7 @@ impl SettingsWindow {
             "problem": problem.or(status.problem.as_deref()),
             "startWithWindows": win::starts_with_windows(NAME),
             "updateByItself": settings.update_by_itself,
+            "minimizeOnExit": settings.minimize_on_exit,
             "newer": match status.newer {
                 Some(Newer::Out(version) | Newer::Ready { version, .. }) => Some(version.to_string()),
                 None => None,
@@ -370,9 +387,11 @@ mod tests {
         let names = PAGE.split("press('").skip(1).map(|rest| rest.split('\'').next().unwrap());
         for name in names.filter(|name| !["ready", "get update"].contains(name)) {
             press(name, &commands);
-            assert!(inbox.try_recv().is_ok() || start_with_windows(name).is_some() || update_by_itself(name).is_some(), "{name}");
+            let switch = [start_with_windows(name), update_by_itself(name), minimize_on_exit(name)];
+            assert!(inbox.try_recv().is_ok() || switch.iter().any(Option::is_some), "{name}");
         }
         assert!(start_with_windows("don't start with windows") == Some(false) && PAGE.contains("don't start with windows"));
         assert!(update_by_itself("don't update by itself") == Some(false) && PAGE.contains("don't update by itself"));
+        assert!(minimize_on_exit("don't minimize on exit") == Some(false) && PAGE.contains("don't minimize on exit"));
     }
 }

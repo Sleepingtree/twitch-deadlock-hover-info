@@ -50,6 +50,10 @@
     <input id="start" type="checkbox" onchange="this.checked ? press('start with windows') : press(&quot;don't start with windows&quot;)">
   </label>
   <label class="row">
+    <span><b>Minimize on exit</b><p>The X keeps it running next to the clock. Off: the X quits.</p></span>
+    <input id="minimize" type="checkbox" onchange="this.checked ? press('minimize on exit') : press(&quot;don't minimize on exit&quot;)">
+  </label>
+  <label class="row">
     <span><b>Update automatically</b><p id="updateText">Never while you’re playing or live.</p></span>
     <input id="update" type="checkbox" onchange="this.checked ? press('update by itself') : press(&quot;don't update by itself&quot;)">
   </label>
@@ -78,10 +82,11 @@
       $('sending').checked = !s.paused
       $('start').checked = s.startWithWindows
       $('update').checked = s.updateByItself
+      $('minimize').checked = s.minimizeOnExit
       $('newer').hidden = !s.newer || s.installs
       $('newer').textContent = `Get version ${s.newer}`
       $('updateText').textContent = s.testBuild ? 'Test build: remembered, but it only tells you.'
-        : s.installs ? `Version ${s.newer} is ready: installs once this window is closed.`
+        : s.installs ? `Version ${s.newer} is ready: installs ${s.minimizeOnExit ? 'once this window is closed' : 'when the app runs without this window'}.`
         : 'Never while you’re playing or live.'
       if (s.testBuild) $('startText').textContent = 'Test build: can’t be switched on.'
       $('version').textContent = `Version ${s.version}${s.testBuild ? ' (test build)' : ''}`

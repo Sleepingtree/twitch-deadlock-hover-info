@@ -13,13 +13,15 @@ use crate::{NAME, win};
 pub struct Settings {
     pub paused: bool,
     pub update_by_itself: bool,
+    /// What the window's X does: leaves the app in the tray, or quits it.
+    pub minimize_on_exit: bool,
     /// A version that didn't start: not tried again.
     pub failed_update: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { paused: false, update_by_itself: true, failed_update: None }
+        Settings { paused: false, update_by_itself: true, minimize_on_exit: true, failed_update: None }
     }
 }
 
@@ -85,6 +87,13 @@ mod tests {
         assert!(!store.settings().update_by_itself);
         std::fs::write(store.folder.join("settings.json"), "broken").unwrap();
         assert!(store.settings().update_by_itself);
+    }
+
+    #[test]
+    fn settings_from_before_the_x_could_quit_keep_it_running() {
+        let store = temporary("minimize");
+        std::fs::write(store.folder.join("settings.json"), r#"{ "paused": true }"#).unwrap();
+        assert!(store.settings().paused && store.settings().minimize_on_exit);
     }
 
     #[test]
