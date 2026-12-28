@@ -26,6 +26,12 @@ if (what === 'new-key') {
     console.error(`There's no file ${resolve(what)}: download update.exe from the release's draft first`)
     process.exit(1)
   }
+  // Everyone who got it would be stuck on it.
+  const inApp = /const KEY: &str = "(.+)";/.exec(await text(join(import.meta.dir, 'src/update.rs')))![1]!
+  if (!Buffer.from(await Bun.file(what).bytes()).includes(inApp)) {
+    console.error(`${resolve(what)} can't update itself: it's from an older build, or it's the installer`)
+    process.exit(1)
+  }
   if (!key) throw new Error(`No ${NAME} in .env`)
   const secret = createPrivateKey({ key: Buffer.from(key, 'base64'), type: 'pkcs8', format: 'der' })
   if (!(await text(join(import.meta.dir, 'src/update.rs'))).includes(`"${publicKey(secret)}"`))
