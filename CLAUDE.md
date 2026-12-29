@@ -106,8 +106,9 @@ viewer's player.
 
 - Twitch review: helper script first, readable JS (so no minifying), no injected HTML (descriptions are
   stored as text runs, `richText.ts`), no clickable elements in the top max(90px, 12vh), bottom 80px or
-  right 80px. The HUD's icons are partly in that bottom strip: hovering them is a bonus, the "Build"
-  button is the dependable way in.
+  right 80px. The HUD's icons are partly in that bottom strip, where the player controls take the mouse. So a
+  larger copy of the items or skills opens above the controls when the mouse comes near them (`enlarged` in
+  `hud.ts`), and stays 3 s once the mouse is on the controls. The "Build" button shows everything too.
 - `config.html` is the setup page for streamers: where to get the app, and whether its messages arrive. Twitch's rules
   allow asking streamers (never viewers) to install something, but not Twitch's name in the page's text.
 - Pages keep Twitch's default names: `video_overlay.html`, `config.html` and `panel.html`. The panel is still a
@@ -118,6 +119,6 @@ viewer's player.
 ## To do
 
 - The listing's images are in `store/` (the icons' and discovery image's sources are the SVGs).
-- Not confirmed on stream yet: does hovering work under the player controls, and is `hlsLatencyBroadcaster`
-  close enough?
+- Not confirmed on stream yet: does the larger copy open and stay under Twitch's own controls, and is
+  `hlsLatencyBroadcaster` close enough?
 - Sticky Bomb's tooltip has two "Sticky Bomb Damage" rows (+1.0% and +2.5%) with nothing to tell them apart.

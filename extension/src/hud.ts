@@ -43,6 +43,42 @@ export function skillBox(bar: BarName, index: number): Box {
   return { x: x - radius, y: y - radius, width: radius * 2, height: radius * 2 }
 }
 
+/** Twitch's player controls take the mouse this close to the player's bottom, in CSS pixels. */
+const CONTROLS = 80
+/** How far above them the mouse already opens the larger copy, however low the HUD's icons are. */
+const REACH = 56
+/** Between the larger copy's icons, and around them. */
+export const GAP = 6
+
+/**
+ * Where a part of the HUD (`icons`, on the player) gets its larger copy, clear of the controls and of the
+ * icons themselves. `near` is where the mouse opens it: from the copy down to the player's bottom.
+ */
+export function enlarged(icons: Box, columns: number, rows: number, scale: number, playerHeight: number) {
+  const size = Math.max(90 * scale, 38)
+  const width = columns * (size + GAP) + GAP
+  const height = rows * (size + GAP) + GAP
+  const x = Math.max(icons.x + (icons.width - width) / 2, GAP)
+  const bottom = Math.min(icons.y, playerHeight - CONTROLS) - GAP
+  const top = Math.min(bottom, playerHeight - CONTROLS - REACH)
+  const left = Math.min(x, icons.x)
+  const right = Math.max(x + width, icons.x + icons.width)
+  return {
+    size,
+    copy: { x, y: bottom - height, width, height },
+    near: { x: left, y: top, width: right - left, height: playerHeight - top },
+  }
+}
+
+/** The smallest box around all of these. */
+export function around(boxes: Box[]): Box {
+  const x = Math.min(...boxes.map((box) => box.x))
+  const y = Math.min(...boxes.map((box) => box.y))
+  const right = Math.max(...boxes.map((box) => box.x + box.width))
+  const bottom = Math.max(...boxes.map((box) => box.y + box.height))
+  return { x, y, width: right - x, height: bottom - y }
+}
+
 /** The part of the player the 16:9 video fills: the rest is black bars. */
 export function videoBox(player: { width: number; height: number }): Box {
   const scale = Math.min(player.width / FRAME.width, player.height / FRAME.height)
