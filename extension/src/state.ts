@@ -3,7 +3,7 @@ import { isBar, type BarName, type LayoutName } from './hud.ts'
 /** What the streamer's PC sends. Written by detector/src/tracker.rs. */
 export type State = {
   v: 1
-  /** null = the item grid isn't on screen. */
+  /** null = the item grid isn't on screen, as on the loading screen. */
   layout: LayoutName | null
   /** The last one made out in this match. null = not yet. */
   hero: number | null

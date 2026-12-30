@@ -1,4 +1,9 @@
 import { expect, test } from 'bun:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { Overlay } from '../src/Overlay.tsx'
+import { demoState } from '../src/dev/demo.ts'
+import { parseState } from '../src/state.ts'
 import { around, enlarged, itemBox, skillBox, type Box } from '../src/hud.ts'
 
 const on = (box: Box, scale: number): Box => ({
@@ -31,5 +36,20 @@ test("the HUD's larger copy opens and stays clear of Twitch's player controls", 
         expect(near.y + near.height).toBe(height)
       }
     }
+  }
+})
+
+test("the loading screen's skills can be hovered on their icons, without a larger copy", () => {
+  const state = parseState(JSON.stringify(demoState('loading')))
+  const before = globalThis.window
+  globalThis.window = { innerWidth: 1280, innerHeight: 720 } as typeof window
+  try {
+    const html = renderToStaticMarkup(createElement(Overlay, { state }))
+    const lefts = [...html.matchAll(/class="zone" style="left:([\d.]+)px;top:([\d.]+)px/g)].map((m) => [m[1], m[2]].map(Number))
+    expect(lefts).toEqual([[172, 385.5], [238, 385.5], [304, 385.5], [373, 385.5]])
+    // It would open from the icons down to the player's bottom.
+    expect(html).not.toContain('class="near"')
+  } finally {
+    globalThis.window = before
   }
 })

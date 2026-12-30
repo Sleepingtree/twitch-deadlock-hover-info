@@ -338,7 +338,9 @@ impl Service {
     /// Stops reading, and takes back what viewers can still hover.
     fn stop(&mut self) {
         (self.reader, self.hero) = (None, None);
-        if let (Some((State { layout: Some(_), .. }, _)), Some(pass)) = (self.sent.take(), &self.pass) {
+        if let (Some((state, _)), Some(pass)) = (self.sent.take(), &self.pass)
+            && hoverable(&state)
+        {
             // If it fails, the extension hides them by itself a little later.
             let _ = self.twitch.send(pass, &nothing());
         }
@@ -423,9 +425,14 @@ impl Service {
 fn due(sent: Option<&(State, Instant)>, state: &State, now: Instant) -> bool {
     match sent {
         // Nothing sent yet: there has to be something to hover first.
-        None => state.layout.is_some(),
+        None => hoverable(state),
         Some((last, at)) => last != state || now.duration_since(*at) >= REPEAT,
     }
+}
+
+/// Whether viewers can hover something: the loading screen has skills but no item grid.
+fn hoverable(state: &State) -> bool {
+    state.layout.is_some() || state.bar.is_some()
 }
 
 /// Nothing to hover.
@@ -610,6 +617,15 @@ mod tests {
         assert!(!due(Some(&sent), &playing(), start + TICK));
         assert!(due(Some(&sent), &nothing(), start + TICK));
         assert!(due(Some(&sent), &playing(), start + REPEAT));
+    }
+
+    #[test]
+    fn sends_the_loading_screen_and_takes_it_back() {
+        let (mut service, got) = service("loading", &[(200, PASS), (204, ""), (204, "")]);
+        service.send(State { hero: Some(15), bar: Some(deadlock_detector::Bar::Loading), ..nothing() });
+        assert!(service.sent.is_some() && service.problem.is_none());
+        service.stop();
+        assert_eq!(got.try_iter().count(), 3);
     }
 
     #[test]

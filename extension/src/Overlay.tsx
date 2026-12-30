@@ -11,7 +11,8 @@ const heroById = new Map(heroes.map((hero) => [hero.id, hero]))
 
 /** `cell`: its column and row in the larger copy of its part of the HUD. */
 type Thing = { key: string; name: string; icon: string; box: Box; part: Part; cell: [number, number]; card: ReactNode }
-type Part = 'items' | 'skills'
+type Part = 'items' | 'skills' | 'loading'
+/** Those that get a larger copy. The loading screen's icons are clear of Twitch's controls. */
 const PARTS: Part[] = ['items', 'skills']
 
 /** The larger copy stays this long once the mouse is on Twitch's controls, where we can't see it. */
@@ -19,14 +20,13 @@ const STAY_MS = 3000
 
 function thingsOn(state: State): Thing[] {
   const { layout, bar } = state
-  if (!layout) return []
   const itemIn = (key: string, id: number | null, box: Box, cell: [number, number]): Thing[] => {
     const item = id === null ? undefined : itemById.get(id)
     if (!item) return []
     const icon = `icons/items/${item.id}.png`
     return [{ key, name: item.name, icon, box, part: 'items', cell, card: <ItemCard item={item} /> }]
   }
-  const owned = [
+  const owned = !layout ? [] : [
     ...state.items.flatMap((id, slot) => itemIn(`item${slot}`, id, itemBox(layout, slot), [slot % 6, Math.floor(slot / 6)])),
     ...state.event.flatMap((id, i) => itemIn(`event${i}`, id, eventBox(layout, i + 1), [6 + Math.floor(i / 2), i % 2])),
   ]
@@ -42,7 +42,7 @@ function thingsOn(state: State): Thing[] {
         name: forms.map((form) => form.name).join(' / '),
         icon: `icons/abilities/${forms[0]!.id}.png`,
         box: skillBox(bar!, i),
-        part: 'skills',
+        part: bar === 'loading' ? 'loading' : 'skills',
         cell: [i, 0],
         card: forms.map((form) => <AbilityCard key={form.id} ability={form} />),
       }
@@ -118,6 +118,12 @@ export function Overlay({ state }: { state: State | null }) {
     bottom: window.innerHeight - copy.y - copy.height,
   }
   const cards = Array.isArray(shown?.card) ? shown.card.length : 1
+  const loading = things.filter(({ part }) => part === 'loading')
+  const iconsEnd = around(loading.map((thing) => thing.box))
+  // Right of the loading screen's icons, as far as there's room.
+  const besideLoading = shown?.part === 'loading' && !open && {
+    left: Math.max(Math.min(iconsEnd.x + iconsEnd.width + 12, window.innerWidth - cards * 308), 0),
+  }
   const above = copy && near === 'skills' && 20 + cards * 308 > copy.x && { bottom: `max(21vh, ${window.innerHeight - copy.y + 8}px)` }
 
   return (
@@ -148,6 +154,9 @@ export function Overlay({ state }: { state: State | null }) {
           )}
         </div>
       ))}
+      {loading.map(({ key, box }) => (
+        <div key={key} className="zone" {...hover(key)} style={place(box)} />
+      ))}
       <div className="build">
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
           Build
@@ -163,7 +172,7 @@ export function Overlay({ state }: { state: State | null }) {
         )}
       </div>
       {shown && (
-        <div className={open && !copy ? 'tooltip beside-build' : 'tooltip'} style={beside || above || undefined}>
+        <div className={open && !copy ? 'tooltip beside-build' : 'tooltip'} style={beside || above || besideLoading || undefined}>
           {shown.card}
         </div>
       )}

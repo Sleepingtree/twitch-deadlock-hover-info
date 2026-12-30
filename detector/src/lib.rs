@@ -59,6 +59,14 @@ pub struct Reading {
     pub skills: Skills,
 }
 
+/// What a picture of the game shows.
+#[derive(Clone, Debug)]
+pub enum Screen {
+    Match(Box<Reading>),
+    /// The loading screen's page with the player's hero and their skills. It never shows the other heroes.
+    Loading(Skills),
+}
+
 impl Reading {
     pub fn items(&self) -> usize {
         self.guesses.iter().filter(|g| matches!(g.slot, Slot::Item(_))).count()
@@ -150,7 +158,14 @@ impl Detector {
     }
 
     /// What the frame shows, or None when neither items nor skills can be made out.
-    pub fn read(&self, frame: &Frame) -> Option<Reading> {
+    pub fn read(&self, frame: &Frame) -> Option<Screen> {
+        self.read_match(frame).map(|reading| Screen::Match(Box::new(reading))).or_else(|| {
+            let skills = skills::read_loading(frame, &self.skills);
+            skills.sure_loading().then_some(Screen::Loading(skills))
+        })
+    }
+
+    fn read_match(&self, frame: &Frame) -> Option<Reading> {
         Layout::ALL
             .into_iter()
             .map(|layout| self.read_as(frame, layout))

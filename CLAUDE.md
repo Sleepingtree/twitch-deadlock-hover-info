@@ -69,7 +69,8 @@ viewer's player.
 ## Commands
 
 - `extension/`, all on http://127.0.0.1:3006 without Twitch:
-  - `bun run dev`: a made-up build over a still frame (`?layout=shop`; `detector/frames/{match,shop}.png`)
+  - `bun run dev`: a made-up build over a still frame (`?layout=shop`, `?layout=loading`;
+    `detector/frames/{match,shop,loading}.png`)
   - `bun run replay "<recording>.mkv" <from second> <seconds>`: the detector on a piece of a
     recording, at `/replay`
   - `/config` in all of these: the setup page
@@ -95,6 +96,10 @@ viewer's player.
 - Skills that can't be made out (cooldowns, locked) keep the last hero until the match is over (no HUD for
   a minute). No skill bar at all (dead, free camera) shows only the items; the discs' edges tell the two
   apart (`DISCS`).
+- The loading screen (`Screen::Loading`, the bar `loading`) is only looked for when there's no HUD: its second page
+  ("Joining the fight as...") has the player's hero and four skills, always in the same place. The first page has
+  only the players' names and ranks, so the other heroes can't be known there. Its hero isn't kept for the match: they can
+  still be swapped before it starts.
 - Thresholds (`SURE`, `LEAD`, `EVENT_*`, `DISCS`) come from two whole streams (2026-12-11 and 12-22).
 - While the player is dead, the HUD and so the reading are the spectated teammate's: that's wanted.
 - Seasonal event items have four small slots right of the grid, one per tier (`event_slot`, `eventBox`); a

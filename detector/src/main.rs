@@ -9,7 +9,7 @@
 //!   pack
 //!     Writes data/fingerprints.bin, which the app (../app) carries. After every fetch:data.
 //! check and track need ffmpeg.
-use deadlock_detector::{Detector, EVENT_SLOTS, Frame, SLOTS, Slot, Square, Tracker};
+use deadlock_detector::{Detector, EVENT_SLOTS, Frame, SLOTS, Screen, Slot, Square, Tracker};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -170,7 +170,14 @@ fn check(detector: &Detector, options: &Options, data: &Path) -> Result<(), Stri
         let took = started.elapsed().as_millis();
         match &reading {
             None => println!("{at:>7.0}s  -  ({took} ms)"),
-            Some(r) => {
+            Some(Screen::Loading(s)) => println!(
+                "{at:>7.0}s  Loading: {} {:.2} lead {:.2} discs {:.2} ({took} ms)",
+                detector.hero_name(s.hero),
+                s.similarity,
+                s.lead,
+                s.discs,
+            ),
+            Some(Screen::Match(r)) => {
                 println!("{at:>7.0}s  {:?}: {} items ({took} ms)", r.layout, r.items());
                 let s = r.skills;
                 println!(

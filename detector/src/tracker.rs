@@ -1,4 +1,4 @@
-use crate::{Bar, EVENT_SLOTS, Guess, Layout, Reading, SLOTS, Slot};
+use crate::{Bar, EVENT_SLOTS, Guess, Layout, Reading, SLOTS, Screen, Slot};
 use serde::Serialize;
 
 /// Readings in a row that must agree before a change counts.
@@ -18,7 +18,7 @@ const OVER: u32 = 60;
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct State {
     pub v: u32,
-    /// None = the item grid isn't on screen.
+    /// None = the item grid isn't on screen, as on the loading screen.
     pub layout: Option<Layout>,
     /// The last one made out in this match. None = not yet.
     pub hero: Option<u32>,
@@ -75,6 +75,8 @@ pub struct Tracker {
     hero: Steady<Option<u32>>,
     bar: Steady<Option<Bar>>,
     alternate: Steady<bool>,
+    /// The hero on the loading screen, while that's on.
+    loading: Steady<Option<u32>>,
     /// Whether the skill bar is on screen.
     shown: Steady<bool>,
     /// Readings in a row without a HUD.
@@ -91,6 +93,7 @@ impl Default for Tracker {
             hero: Steady::new(None),
             bar: Steady::new(None),
             alternate: Steady::new(false),
+            loading: Steady::new(None),
             shown: Steady::new(false),
             missing: 0,
             slots: [Steady::new(Slot::Empty); SLOTS],
@@ -102,7 +105,13 @@ impl Default for Tracker {
 
 impl Tracker {
     /// The new state if this reading changed it.
-    pub fn update(&mut self, reading: Option<&Reading>) -> Option<State> {
+    pub fn update(&mut self, screen: Option<&Screen>) -> Option<State> {
+        let (reading, loading) = match screen {
+            Some(Screen::Match(reading)) => (Some(&**reading), None),
+            Some(Screen::Loading(skills)) => (None, Some(skills.hero)),
+            None => (None, None),
+        };
+        self.loading.see(loading, if screen.is_some() { AGREE } else { HIDE });
         self.layout.see(reading.map(|r| r.layout), if reading.is_some() { AGREE } else { FORGET });
         if let Some(Reading { skills, .. }) = reading {
             self.missing = 0;
@@ -116,7 +125,8 @@ impl Tracker {
             }
         } else {
             self.missing += 1;
-            if self.missing == OVER {
+            // The loading screen is also the end of the match before it.
+            if self.missing == OVER || self.loading.now.is_some() {
                 self.hero = Steady::new(None);
                 self.bar = Steady::new(None);
                 self.alternate = Steady::new(false);
@@ -124,7 +134,7 @@ impl Tracker {
         }
         see_slots(&mut self.slots, reading.map(|r| &r.guesses));
         see_slots(&mut self.event, reading.map(|r| &r.event));
-        let state = State {
+        let in_match = State {
             v: 1,
             layout: self.layout.now,
             hero: self.hero.now,
@@ -135,6 +145,18 @@ impl Tracker {
             alternate: self.alternate.now,
             items: self.slots.map(Steady::item),
             event: self.event.map(Steady::item),
+        };
+        let state = match self.loading.now {
+            Some(hero) => State {
+                v: 1,
+                layout: None,
+                hero: Some(hero),
+                bar: Some(Bar::Loading),
+                alternate: false,
+                items: [None; SLOTS],
+                event: [None; EVENT_SLOTS],
+            },
+            None => in_match,
         };
         if self.sent.as_ref() == Some(&state) {
             return None;

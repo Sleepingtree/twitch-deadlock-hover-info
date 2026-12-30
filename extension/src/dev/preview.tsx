@@ -1,5 +1,6 @@
 // The overlay without Twitch:
-//   /        a made-up build over a still frame (?layout=shop for the other HUD position)
+//   /        a made-up build over a still frame (?layout=shop for the other HUD position, ?layout=loading for
+//            the loading screen)
 //   /replay  a piece of a recording, with what the detector read in it
 //   /live    the running game, about a second behind
 import { useEffect, useRef, useState } from 'react'
@@ -10,7 +11,8 @@ import { demoState } from './demo.ts'
 import { stateAt, type Timeline } from './timeline.ts'
 
 function Still() {
-  const layout = new URLSearchParams(location.search).get('layout') === 'shop' ? 'shop' : 'match'
+  const asked = new URLSearchParams(location.search).get('layout')
+  const layout = asked === 'shop' || asked === 'loading' ? asked : 'match'
   return (
     <>
       <img className="picture" src={`/frames/${layout}.png`} alt="" />

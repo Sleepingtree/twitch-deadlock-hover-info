@@ -12,6 +12,8 @@ const BARS = {
   matchFestive: { radius: 56, centers: [[1073, 1365], [1211, 1343], [1349, 1343], [1487, 1365]] },
   shop: { radius: 42, centers: [[1130, 1377], [1230, 1377], [1330, 1377], [1430, 1377]] },
   shopFestive: { radius: 48, centers: [[1106, 1378], [1222, 1378], [1338, 1378], [1454, 1378]] },
+  // Not a bar: the loading screen's page with the player's hero ("Joining the fight as...").
+  loading: { radius: 52, centers: [[396, 823], [528, 823], [660, 823], [798, 823]] },
 } as const
 export type BarName = keyof typeof BARS
 

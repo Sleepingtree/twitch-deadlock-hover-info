@@ -19,6 +19,8 @@ pub enum Bar {
     MatchFestive,
     Shop,
     ShopFestive,
+    /// Not a bar: the loading screen's page with the player's hero ("Joining the fight as...").
+    Loading,
 }
 
 impl Bar {
@@ -43,6 +45,7 @@ impl Bar {
             Bar::MatchFestive => ([(1073.0, 1365.0), (1211.0, 1343.0), (1349.0, 1343.0), (1487.0, 1365.0)], 60.0),
             Bar::Shop => ([(1130.0, 1377.0), (1230.0, 1377.0), (1330.0, 1377.0), (1430.0, 1377.0)], 56.0),
             Bar::ShopFestive => ([(1106.0, 1378.0), (1222.0, 1378.0), (1338.0, 1378.0), (1454.0, 1378.0)], 50.0),
+            Bar::Loading => ([(396.0, 823.0), (528.0, 823.0), (660.0, 823.0), (798.0, 823.0)], 73.0),
         }
     }
 
@@ -53,6 +56,7 @@ impl Bar {
             Bar::MatchFestive => 38.0,
             Bar::Shop => 39.0,
             Bar::ShopFestive => 32.0,
+            Bar::Loading => 51.0,
         }
     }
 }
@@ -131,6 +135,11 @@ impl Skills {
         self.similarity >= SURE && self.lead >= LEAD
     }
 
+    /// The same for the loading screen.
+    pub fn sure_loading(&self) -> bool {
+        self.sure() && self.discs >= DISCS
+    }
+
     /// The bar is on screen, also when its icons can't be made out (cooldowns, locked skills).
     pub fn on_screen(&self) -> bool {
         self.sure() || self.discs >= DISCS
@@ -184,34 +193,43 @@ fn discs(frame: &Frame, bar: Bar, scale: f32) -> f32 {
     found[..3].iter().sum::<f32>() / 3.0
 }
 
-/// The best guess.
+/// The best guess for the icons of this bar, without looking for its discs.
+fn icons_on(frame: &Frame, bar: Bar, sets: &[Set]) -> Skills {
+    let scale = frame.height as f32 / 1440.0;
+    let (centers, size) = bar.icons();
+    let size = size * scale;
+    let seen = centers.map(|(x, y)| {
+        Shape::sample(frame, Square { x: x * scale - size / 2.0, y: y * scale - size / 2.0, size })
+    });
+    let mut best = Skills { bar, hero: 0, alternate: false, similarity: 0.0, lead: 0.0, discs: 0.0 };
+    let mut second = 0.0;
+    for set in sets {
+        let similarity = seen.iter().zip(&set.icons).map(|(s, i)| s.similarity(i)).sum::<f32>() / 4.0;
+        // The lead is over other heroes: a hero's two forms share a skill.
+        if similarity > best.similarity {
+            if set.hero != best.hero {
+                second = best.similarity;
+            }
+            best = Skills { hero: set.hero, alternate: set.alternate, similarity, ..best };
+        } else if similarity > second && set.hero != best.hero {
+            second = similarity;
+        }
+    }
+    best.lead = best.similarity - second;
+    best
+}
+
+/// The best guess for the match's HUD.
 pub fn read(frame: &Frame, layout: Layout, sets: &[Set]) -> Skills {
     let scale = frame.height as f32 / 1440.0;
-    let on = |bar: Bar| {
-        let (centers, size) = bar.icons();
-        let size = size * scale;
-        let seen = centers.map(|(x, y)| {
-            Shape::sample(frame, Square { x: x * scale - size / 2.0, y: y * scale - size / 2.0, size })
-        });
-        let mut best = Skills { bar, hero: 0, alternate: false, similarity: 0.0, lead: 0.0, discs: 0.0 };
-        let mut second = 0.0;
-        for set in sets {
-            let similarity = seen.iter().zip(&set.icons).map(|(s, i)| s.similarity(i)).sum::<f32>() / 4.0;
-            // The lead is over other heroes: a hero's two forms share a skill.
-            if similarity > best.similarity {
-                if set.hero != best.hero {
-                    second = best.similarity;
-                }
-                best = Skills { hero: set.hero, alternate: set.alternate, similarity, ..best };
-            } else if similarity > second && set.hero != best.hero {
-                second = similarity;
-            }
-        }
-        best.lead = best.similarity - second;
-        best
-    };
     let bars = Bar::of(layout);
-    let [a, b] = bars.map(on);
+    let [a, b] = bars.map(|bar| icons_on(frame, bar, sets));
     let discs = bars.map(|bar| discs(frame, bar, scale)).into_iter().fold(0.0, f32::max);
     Skills { discs, ..if a.similarity >= b.similarity { a } else { b } }
+}
+
+/// The best guess for the loading screen.
+pub fn read_loading(frame: &Frame, sets: &[Set]) -> Skills {
+    let discs = discs(frame, Bar::Loading, frame.height as f32 / 1440.0);
+    Skills { discs, ..icons_on(frame, Bar::Loading, sets) }
 }

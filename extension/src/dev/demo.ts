@@ -23,7 +23,14 @@ const EVENT = {
 
 const idOf = (name: string | null) => snapshot.items.find((i) => i.name === name)?.id ?? null
 
-export function demoState(layout: LayoutName): State {
+/** The loading screen: only the hero's skills. */
+function loadingState(): State {
+  const hero = snapshot.heroes.find((h) => h.name === 'McGinnis')?.id ?? null
+  return { v: 1, layout: null, hero, bar: 'loading', alternate: false, items: [], event: [] }
+}
+
+export function demoState(layout: LayoutName | 'loading'): State {
+  if (layout === 'loading') return loadingState()
   const hero = layout === 'shop' ? 'Billy' : 'Bebop'
   return {
     v: 1,
